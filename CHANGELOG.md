@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Added
+
+- `vela edit REMOTE` opens an existing small text file in `$VISUAL` or
+  `$EDITOR` and uploads the result in place, keeping its ID, links and
+  metadata. A change made on the server meanwhile fails as a conflict
+  (exit 4) instead of being overwritten, and an edit that is not uploaded
+  is kept locally. The upload is confirmed unless `-y` is given.
+
 ## v0.10.0 — 2026-10-31
 
 ### Added
