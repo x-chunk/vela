@@ -173,7 +173,7 @@ func (a *App) newRootCommand() *cobra.Command {
 			root.AddCommand(c)
 		}
 	}
-	add("files", a.lsCommand(), a.statCommand(), a.putCommand(), a.newCommand(), a.getCommand(), a.catCommand(),
+	add("files", a.lsCommand(), a.statCommand(), a.putCommand(), a.newCommand(), a.editCommand(), a.getCommand(), a.catCommand(),
 		a.dirCommand(), a.mvCommand(), a.lnCommand(), a.rmCommand(), a.trashCommand(), a.metaCommand(), a.visCommand())
 	add("share", a.shareCommand(), a.linksCommand(), a.urlCommand(), a.openCommand())
 	add("account", a.loginCommand(), a.logoutCommand(), a.whoamiCommand(), a.versionCommand())

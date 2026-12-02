@@ -5,9 +5,6 @@ import (
 	"encoding/base64"
 	"fmt"
 	"io"
-	"os"
-	"path"
-	"path/filepath"
 	"strings"
 	"unicode/utf8"
 
@@ -132,43 +129,18 @@ func (a *App) newCommand() *cobra.Command {
 	return cmd
 }
 
-// editContent opens the user's editor on a temporary file. The file lives
-// in a private temporary directory and is named after the remote file when
-// that name is short, so the editor picks the right syntax highlighting; a
-// long name is replaced by "content" with the original extension, because
-// prefixes or suffixes added to a name at the filesystem's limit would make
-// it too long.
+// editContent opens the user's editor on an empty buffer and returns what
+// was written, up to limit bytes.
 func (a *App) editContent(ctx context.Context, remote string, limit int64) ([]byte, error) {
-	editor := strings.TrimSpace(a.env("VISUAL"))
-	if editor == "" {
-		editor = strings.TrimSpace(a.env("EDITOR"))
-	}
-	if editor == "" {
-		editor = "vi"
-	}
-	dir, err := os.MkdirTemp("", "vela-edit-*")
+	b, err := newEditBuffer(remote, nil)
 	if err != nil {
 		return nil, err
 	}
-	defer func() { _ = os.RemoveAll(dir) }()
-	name := filepath.Join(dir, editName(path.Base(remote)))
-	if err := os.WriteFile(name, nil, 0o600); err != nil {
+	defer b.remove()
+	if err := a.runEditor(ctx, b.path); err != nil {
 		return nil, err
 	}
-	// $EDITOR may carry arguments, as in "code --wait".
-	parts := strings.Fields(editor)
-	if err := a.Run(ctx, nil, true, parts[0], append(parts[1:], name)...); err != nil {
-		if ctx.Err() != nil {
-			return nil, timedOut(ctx)
-		}
-		return nil, fmt.Errorf("run editor %q: %w", editor, err)
-	}
-	f, err := os.Open(name) // #nosec G304 -- our own temporary file
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = f.Close() }()
-	return readLimited(ctx, f, limit)
+	return b.read(ctx, limit)
 }
 
 // readLimited reads at most limit bytes and fails if there is more. The read
@@ -206,16 +178,4 @@ func tooLarge(limit int64) error {
 
 func timedOut(ctx context.Context) error {
 	return &cliError{code: exitError, slug: "timeout", msg: "timed out waiting for the content", err: ctx.Err()}
-}
-
-// editName picks the editor's file name for a remote base name.
-func editName(base string) string {
-	const maxName, maxExt = 64, 16
-	if len(base) <= maxName {
-		return base
-	}
-	if ext := path.Ext(base); len(ext) <= maxExt {
-		return "content" + ext
-	}
-	return "content"
 }
