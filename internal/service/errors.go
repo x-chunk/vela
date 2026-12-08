@@ -27,6 +27,14 @@ var (
 	// ErrLinkExpired is only produced on the public signed-link route and
 	// becomes 410 Gone.
 	ErrLinkExpired = errors.New("link expired")
+	// ErrNotText rejects a text edit of content that is not UTF-8 or
+	// contains NUL bytes.
+	ErrNotText = errors.New("not text")
+	// ErrEditNotFound reports a text edit whose old_text does not occur.
+	ErrEditNotFound = errors.New("edit text not found")
+	// ErrEditAmbiguous reports a text edit whose old_text occurs more than
+	// once without replace_all.
+	ErrEditAmbiguous = errors.New("edit text is ambiguous")
 	// ErrUploadInterrupted means the client stopped sending the body.
 	ErrUploadInterrupted = errors.New("upload interrupted")
 )
