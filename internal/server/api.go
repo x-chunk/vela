@@ -55,7 +55,9 @@ func (s *Server) apiRoutes() http.Handler {
 	route(api.RouteObject+"/{path...}", map[string]apiHandler{
 		http.MethodGet: s.handleStat, http.MethodPatch: s.handlePatch, http.MethodDelete: s.handleDelete,
 	})
-	route(api.RouteCont+"/{path...}", map[string]apiHandler{http.MethodGet: s.handleDownload, http.MethodPut: s.handleUpload})
+	route(api.RouteCont+"/{path...}", map[string]apiHandler{
+		http.MethodGet: s.handleDownload, http.MethodPut: s.handleUpload, http.MethodPatch: s.handleEdit,
+	})
 	route(api.RouteMove, map[string]apiHandler{http.MethodPost: s.handleMove})
 	route(api.RouteSymlinks, map[string]apiHandler{http.MethodPost: s.handleSymlinkCreate})
 	route(api.RouteTrash, map[string]apiHandler{http.MethodGet: s.handleTrashList, http.MethodDelete: s.handleTrashPurge})
@@ -330,6 +332,28 @@ func (s *Server) handleUpload(w http.ResponseWriter, r *http.Request, p service.
 	}
 	w.Header().Set("ETag", api.FormatRevisionETag(o.Revision))
 	writeJSON(w, status, o)
+	return nil
+}
+
+func (s *Server) handleEdit(w http.ResponseWriter, r *http.Request, p service.Principal) error {
+	ifMatch, err := ifMatchHeader(r)
+	if err != nil {
+		return err
+	}
+	var req api.TextEditRequest
+	// An old_text and a new_text may each be as large as the file, and a
+	// JSON string can spend six bytes on one byte of text ("\u003c"); the
+	// service checks the decoded sizes against MaxCreateBytes.
+	limit := s.opts.MaxCreateBytes*12 + smallBodyLimit
+	if err := decodeJSON(w, r, limit, &req); err != nil {
+		return err
+	}
+	res, err := s.svc.EditText(r.Context(), p, r.PathValue("path"), req, ifMatch)
+	if err != nil {
+		return err
+	}
+	w.Header().Set("ETag", api.FormatRevisionETag(res.Object.Revision))
+	writeJSON(w, http.StatusOK, res)
 	return nil
 }
 
