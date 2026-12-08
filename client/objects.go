@@ -280,6 +280,33 @@ func (c *Client) Patch(ctx context.Context, path string, patch api.ObjectPatch, 
 	return &o, nil
 }
 
+// EditText applies exact text replacements to a stored file
+// (PATCH /api/v1/content/{path}); servers announce it with
+// features.text_edits. When ifRevision is non-zero the edit only applies to
+// that revision, and only then is it retried: without the precondition, a
+// retry after a lost response would apply the edits a second time. A
+// retried edit whose first attempt was applied fails with
+// precondition_failed; read the file to see the result.
+func (c *Client) EditText(ctx context.Context, path string, req api.TextEditRequest, ifRevision int64) (*api.TextEditResponse, error) {
+	b, err := jsonBody(req)
+	if err != nil {
+		return nil, err
+	}
+	h := http.Header{}
+	if ifRevision != 0 {
+		h.Set("If-Match", api.FormatRevisionETag(ifRevision))
+	}
+	var res api.TextEditResponse
+	err = c.call(ctx, request{
+		method: http.MethodPatch, route: api.RouteCont + "/" + escape(path), header: h, jsonBody: b,
+		idempotent: ifRevision != 0,
+	}, &res)
+	if err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
 // Move renames or moves objects. It is not retried automatically.
 func (c *Client) Move(ctx context.Context, req api.MoveRequest) (*api.MoveResponse, error) {
 	b, err := jsonBody(req)
