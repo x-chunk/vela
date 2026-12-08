@@ -439,6 +439,7 @@ https://store.example.com/s/{linkID}/{filename}?exp={unix_seconds}&sig={signatur
 | 412 | `precondition_failed` | не совпал `If-Match` |
 | 413 | `payload_too_large` | превышен лимит размера |
 | 415 | `unsupported_encoding` | create с неизвестным `encoding` |
+| 422 | `not_text`, `edit_not_found`, `edit_ambiguous` | правка текста, см. [SPEC-edits.md](SPEC-edits.md) §3.3 |
 | 429 | `rate_limited` | §7.6 |
 | 500 | `internal` | всё остальное (детали только в логах) |
 | 503 | `unavailable` | shutdown в процессе, БД недоступна |
@@ -529,6 +530,11 @@ Query: `prefix` (директория, с завершающим `/` или пу
 - Нет объекта → создаётся (`201`). Метаданные из заголовков, остальное по умолчанию.
 - Есть объект и нет `If-None-Match` → **содержимое перезаписывается** (`200`), `revision++`, `id` и не указанные в заголовках метаданные **сохраняются** (в т.ч. видимость и ссылки продолжают работать). `content_type` пересчитывается, если не передан явно.
 - nginx MUST передавать тело потоково (`proxy_request_buffering off`), сервер читает `r.Body` потоком, без буферизации в память.
+
+#### `PATCH /api/v1/content/{path...}` — правка текста
+
+Точные замены `old_text → new_text` в текстовом файле на сервере, атомарно, с опциональным
+`If-Match` — см. [SPEC-edits.md](SPEC-edits.md).
 
 #### `GET /api/v1/content/{path...}` (и `HEAD`) — скачивание через API
 Отдаёт содержимое любой видимости (в пределах scope/префикса ключа). Через accel или напрямую (§11.3). `ETag` для содержимого — `"sha256:<hex>"` в direct-режиме; в accel-режиме ETag формирует nginx.
@@ -1152,3 +1158,4 @@ Astra читает `AGENTS.md` и `docs/SPEC.md`, проводит ревью н
 | 2026-10-31 | SPEC-symlinks §3.2, §4.2, §8 | Recursive `POST /api/v1/symlinks` accepts `path` inside `source` and leaves it out of the walk (only `path == source` is refused); new optional `skip_symlinks` and `skip_conflicts`, response field `skipped_conflicts`, announced by `features.symlink_tree_skip`. `vela ln -r` takes `--skip`, `--skip-explicitly` and `--skip-symlinks`. | Linking a directory into its own subdirectory must be rerunnable without nesting; skipping was only available with tag selections. Accepting previously refused input and new optional fields are additive to API v1. |
 | 2026-10-31 | SPEC-symlinks §8 | `vela ln -r --sync` reuses the tag-selection sync with every file under SOURCE selected, with `--prune`, `--prune-trashed`, `--strict`, `--copy-meta` and `-y`. `--prune` never removes symlinks to files outside SOURCE. | Keeping a linked tree current needs the same idempotent rerun as a tag view. Without tags a file moved out of SOURCE cannot be told from one linked by hand, so such symlinks are kept rather than risk deleting manual links. |
 | 2026-12-02 | §12.3 | New `vela edit <remote> [-y]`: edits an existing file in `$EDITOR` and uploads it with `If-Match` on the revision read, keeping the ID, links, metadata and content type. Deliberately limited to UTF-8 text without NUL bytes up to `VELA_MAX_CREATE` (the `vela new` limit); symlinks, larger and binary files are refused before the editor opens. The upload is confirmed unless `-y`; a revision conflict exits 4, and an edit that is not uploaded is kept locally with its path printed. CLI only, no API change. | Editing small notes and configs in place replaces a get/edit/`put --force` round trip that silently overwrites concurrent changes. Larger and binary files are out of scope on purpose: editors may re-encode bytes, and holding the file in memory stays bounded. |
+| 2026-12-08 | §10.3, §10.4; SPEC-edits | New `PATCH /api/v1/content/{path}`: exact `old_text → new_text` replacements applied on the server in order, all or none, with an optional `If-Match`; without it a racing write makes the edit retry on the new content up to three times. Limited to UTF-8 text without NUL up to `VELA_MAX_CREATE`; ID, links, metadata and content type are kept. New 422 codes `not_text`, `edit_not_found`, `edit_ambiguous`, response with per-edit line ranges, `features.text_edits`, `client.EditText`. | Agents and scripts edit notes and configs without resending whole files or overwriting concurrent changes; the logic lives in the server so every client gets the same semantics. Additive to API v1. |
