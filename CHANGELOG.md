@@ -9,6 +9,13 @@
   metadata. A change made on the server meanwhile fails as a conflict
   (exit 4) instead of being overwritten, and an edit that is not uploaded
   is kept locally. The upload is confirmed unless `-y` is given.
+- `PATCH /api/v1/content/{path}` applies exact `old_text` → `new_text`
+  replacements to a text file on the server, all or none, with an optional
+  `If-Match`, keeping its ID, links, metadata and content type. It answers
+  with the lines each edit changed; a text that is missing or ambiguous fails
+  with `edit_not_found` or `edit_ambiguous` (422), and binary content with
+  `not_text`. Limited to `VELA_MAX_CREATE`, announced by
+  `features.text_edits`, available in Go as `client.EditText`.
 
 ## v0.10.0 — 2026-10-31
 
