@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v0.11.0 — 2026-12-08
+
 ### Added
 
 - `vela edit REMOTE` opens an existing small text file in `$VISUAL` or
