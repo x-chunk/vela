@@ -190,6 +190,8 @@ type Features struct {
 	// SymlinkTreeSkip announces skip_symlinks and skip_conflicts on
 	// recursive symlink requests; older servers ignore unknown fields.
 	SymlinkTreeSkip bool `json:"symlink_tree_skip"`
+	// TextEdits announces PATCH /api/v1/content/{path} (docs/SPEC-edits.md).
+	TextEdits bool `json:"text_edits"`
 }
 
 // Health is the response of GET /healthz.

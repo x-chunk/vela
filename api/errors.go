@@ -30,9 +30,18 @@ const (
 	CodePreconditionFailed  ErrorCode = "precondition_failed"
 	CodePayloadTooLarge     ErrorCode = "payload_too_large"
 	CodeUnsupportedEncoding ErrorCode = "unsupported_encoding"
-	CodeRateLimited         ErrorCode = "rate_limited"
-	CodeInternal            ErrorCode = "internal"
-	CodeUnavailable         ErrorCode = "unavailable"
+	// CodeNotText rejects a text edit of content that is not UTF-8 or
+	// contains NUL bytes (docs/SPEC-edits.md).
+	CodeNotText ErrorCode = "not_text"
+	// CodeEditNotFound reports a text edit whose old_text does not occur;
+	// details.edit_index names the edit.
+	CodeEditNotFound ErrorCode = "edit_not_found"
+	// CodeEditAmbiguous reports a text edit whose old_text occurs more than
+	// once without replace_all; details carry edit_index, matches and lines.
+	CodeEditAmbiguous ErrorCode = "edit_ambiguous"
+	CodeRateLimited   ErrorCode = "rate_limited"
+	CodeInternal      ErrorCode = "internal"
+	CodeUnavailable   ErrorCode = "unavailable"
 )
 
 // Status returns the HTTP status that accompanies the code.
@@ -56,6 +65,8 @@ func (c ErrorCode) Status() int {
 		return http.StatusRequestEntityTooLarge
 	case CodeUnsupportedEncoding:
 		return http.StatusUnsupportedMediaType
+	case CodeNotText, CodeEditNotFound, CodeEditAmbiguous:
+		return http.StatusUnprocessableEntity
 	case CodeRateLimited:
 		return http.StatusTooManyRequests
 	case CodeUnavailable:
