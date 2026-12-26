@@ -16,7 +16,7 @@ import (
 )
 
 func (a *App) mvCommand() *cobra.Command {
-	var force, keepTree bool
+	var force, keepTree, replace bool
 	var byTag tagFlags
 	var conf confirmFlags
 	cmd := &cobra.Command{
@@ -25,15 +25,22 @@ func (a *App) mvCommand() *cobra.Command {
 		Long: "Rename or move. FROM ending with / moves a whole directory in one atomic step. TO ending\n" +
 			"with / moves a file into that directory under its own name. Public URLs change; signed\n" +
 			"links keep working.\n\n" +
+			"--replace gives the content of FROM to the existing file TO, which keeps its URLs, links,\n" +
+			"tags and other metadata; its previous content becomes a version (see vela versions), and\n" +
+			"FROM is gone. --force instead moves the file at TO to the trash and FROM into its place.\n\n" +
 			"With --by-tag or --by-tags, \"mv [FROM...] TO/\" moves every object with these tags below\n" +
 			"FROM (everything by default) into the directory TO: each under its own name, or with\n" +
 			"--save-structure under its path relative to FROM. Every conflict (two objects with one\n" +
 			"destination, an existing destination without --force) is reported before anything\n" +
 			"moves. The moves are shown and need a confirmation unless -y is given.",
 		Example: "  vela mv notes/a.md notes/b.md\n  vela mv report.pdf archive/\n  vela mv docs/math/ archive/math/\n" +
+			"  vela mv --replace report-new.pdf report.pdf\n" +
 			"  vela mv --by-tag q1 docs/ archive/q1/ --save-structure --dry-run",
 		Args: byTag.args(exactArgs(2)),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if replace && (force || byTag.used()) {
+				return usagef("--replace cannot be combined with --force or --by-tag")
+			}
 			if byTag.used() {
 				if len(args) == 0 {
 					return usagef("%s --by-tag needs a destination directory", cmd.CommandPath())
@@ -46,8 +53,11 @@ func (a *App) mvCommand() *cobra.Command {
 				return usagef("--save-structure, --dry-run and -y need --by-tag or --by-tags")
 			}
 			from, to := strings.TrimLeft(args[0], "/"), strings.TrimLeft(args[1], "/")
-			req := api.MoveRequest{Overwrite: force}
+			req := api.MoveRequest{Overwrite: force, Replace: replace}
 			if strings.HasSuffix(from, "/") {
+				if replace {
+					return usagef("--replace works on single files, and %s is a directory", from)
+				}
 				f, err := remotePrefix(from)
 				if err != nil {
 					return err
@@ -77,10 +87,15 @@ func (a *App) mvCommand() *cobra.Command {
 			}
 			ctx, cancel := a.ctx(cmd)
 			defer cancel()
+			if replace {
+				if _, err := requireFeature(ctx, c, func(f api.Features) bool { return f.MoveReplace }, "mv --replace"); err != nil {
+					return err
+				}
+			}
 			res, err := c.Move(ctx, req)
 			if err != nil {
 				err = hintFor(err, api.CodeConflict, "use --force to replace destination directory policies")
-				err = hintFor(err, api.CodeAlreadyExists, "use --force to overwrite (the overwritten files go to the trash)")
+				err = hintFor(err, api.CodeAlreadyExists, "use --replace to replace its content, or --force to move it to the trash")
 				if !req.Recursive {
 					err = a.notFoundHint(ctx, c, err, req.From)
 				}
@@ -88,6 +103,14 @@ func (a *App) mvCommand() *cobra.Command {
 			}
 			if a.jsonOut {
 				return a.printer.JSONValue(res)
+			}
+			if res.Replaced {
+				a.printer.Printf("Replaced the content of %s with %s\n", req.To, req.From)
+				if res.TrashID != "" {
+					a.printer.Infof("Earlier versions of %s went to the trash (%s).", req.From, res.TrashID)
+				}
+				a.warnSymlinksAffected(res.SymlinksAffected, res.TrashID == "")
+				return nil
 			}
 			a.printer.Printf("Moved %d object(s): %s -> %s\n", res.Moved, req.From, req.To)
 			if res.PoliciesMoved > 0 {
@@ -98,6 +121,7 @@ func (a *App) mvCommand() *cobra.Command {
 		ValidArgsFunction: a.completeRemote(),
 	}
 	cmd.Flags().BoolVar(&force, "force", false, "overwrite existing destinations (they go to the trash)")
+	cmd.Flags().BoolVar(&replace, "replace", false, "replace the content of the file TO, keeping its links and metadata")
 	cmd.Flags().BoolVar(&keepTree, "save-structure", false, "with --by-tag, keep paths relative to FROM instead of moving flat")
 	byTag.register(cmd)
 	conf.register(cmd, "move without asking")
