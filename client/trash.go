@@ -19,9 +19,11 @@ type TrashOptions struct {
 	Path string
 	// Tags selects entries by the tags of their object. Like
 	// ListOptions.Tags, it is also applied to the returned entries.
-	Tags   api.TagFilter
-	Limit  int
-	Cursor string
+	Tags api.TagFilter
+	// IncludePlaceholders also returns the entries of explicit directories.
+	IncludePlaceholders bool
+	Limit               int
+	Cursor              string
 }
 
 // ListTrash lists trash entries, newest first.
@@ -35,6 +37,9 @@ func (c *Client) ListTrash(ctx context.Context, opts TrashOptions) (*api.TrashLi
 	}
 	for _, g := range opts.Tags.Values() {
 		q.Add("tag", g)
+	}
+	if opts.IncludePlaceholders {
+		q.Set("include_placeholders", "true")
 	}
 	if opts.Limit > 0 {
 		q.Set("limit", strconv.Itoa(opts.Limit))

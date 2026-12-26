@@ -36,6 +36,10 @@ type ListOptions struct {
 	// filters ignore it, so List applies it to the returned objects as well;
 	// their directories cannot be checked and are returned as they are.
 	Tags api.TagFilter
+	// IncludePlaceholders also returns the hidden objects that keep empty
+	// directories alive (Object.Placeholder), for example to find every empty
+	// directory of a tree with Recursive.
+	IncludePlaceholders bool
 	// Limit is the page size (server default 200, maximum 1000).
 	Limit  int
 	Cursor string
@@ -68,6 +72,9 @@ func (o ListOptions) query() url.Values {
 	for _, g := range o.Tags.Values() {
 		q.Add("tag", g)
 	}
+	if o.IncludePlaceholders {
+		q.Set("include_placeholders", "true")
+	}
 	if o.Limit > 0 {
 		q.Set("limit", strconv.Itoa(o.Limit))
 	}
@@ -98,7 +105,7 @@ func (c *Client) ListAll(ctx context.Context, opts ListOptions) (*api.Listing, e
 		if err != nil {
 			return nil, err
 		}
-		all.Prefix = page.Prefix
+		all.Prefix, all.Exists = page.Prefix, page.Exists
 		all.Dirs = append(all.Dirs, page.Dirs...)
 		all.Objects = append(all.Objects, page.Objects...)
 		if page.NextCursor == "" {
