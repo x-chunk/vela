@@ -18,7 +18,7 @@ cmd/velad           server entrypoint (thin, calls internal/velad)
 internal/archtest   test that enforces the import rules below
 internal/content    backend-independent streaming blob contract
 internal/blobtest   shared blob contract tests
-internal/r2         private S3-compatible R2 backend
+internal/r2         private S3-compatible R2 backend, multipart for resumable uploads
 internal/blob       filesystem blob store: tmp/ -> fsync -> rename into blobs/<shard>/<id>
 internal/cli        vela commands (cobra); talks to the server only through client/
 internal/cli/config CLI profiles (TOML), 0600 enforcement, atomic writes
@@ -31,7 +31,7 @@ internal/index      HTML index rendering, embedded theme, VELA_THEME_DIR overrid
 internal/keys       API key format: generate, parse, hash, constant-time verify
 internal/mimetype   content type detection and normalization
 internal/server     HTTP transport: routing, middleware, handlers, error mapping, delivery, web sign-in
-internal/service    business rules: visibility, scopes/prefixes, uploads, moves, trash, links, web sessions, janitor
+internal/service    business rules: visibility, scopes/prefixes, uploads and upload sessions, versions, moves, folders, trash, links, web sessions, janitor
 internal/sign       HMAC-SHA256 signatures of signed links
 internal/store      SQLite repositories (modernc.org/sqlite, no cgo), embedded migrations
 internal/testutil   in-process velad for tests (test-only)
