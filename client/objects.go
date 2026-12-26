@@ -311,7 +311,11 @@ func (c *Client) EditText(ctx context.Context, path string, req api.TextEditRequ
 	return &res, nil
 }
 
-// Move renames or moves objects. It is not retried automatically.
+// Move renames or moves objects. It is not retried automatically: after a
+// lost response From is gone, and a retry would report not_found.
+//
+// Replace, FromRevision and ToRevision need features.move_replace; older
+// servers refuse them with invalid_request.
 func (c *Client) Move(ctx context.Context, req api.MoveRequest) (*api.MoveResponse, error) {
 	b, err := jsonBody(req)
 	if err != nil {
