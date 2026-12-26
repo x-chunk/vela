@@ -17,6 +17,7 @@ import (
 	"log/slog"
 	"net/netip"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -48,14 +49,18 @@ type Config struct {
 	LinkMaxTTL           time.Duration
 	LinkRetention        time.Duration
 	TrashRetention       time.Duration
-	JanitorInterval      time.Duration
-	RootIndex            api.IndexMode
-	SiteTitle            string
-	ThemeDir             string
-	LogLevel             slog.Level
-	LogFormat            string
-	DefaultVisibility    api.Visibility
-	Robots               string
+	// VersionLimit is the number of previous versions kept per file, or
+	// api.VersionsOff or api.VersionsUnlimited.
+	VersionLimit      int
+	VersionRetention  time.Duration
+	JanitorInterval   time.Duration
+	RootIndex         api.IndexMode
+	SiteTitle         string
+	ThemeDir          string
+	LogLevel          slog.Level
+	LogFormat         string
+	DefaultVisibility api.Visibility
+	Robots            string
 	// WebAuth enables the read-only browser sign-in with an API key.
 	WebAuth bool
 	// WebInsecureCookie drops Secure and the __Host- prefix from the session
@@ -130,6 +135,8 @@ var settings = []setting{
 	{"VELA_LINK_MAX_TTL", "link-max-ttl", "30d", "maximum signed link lifetime", durationSetting(func(c *Config) *time.Duration { return &c.LinkMaxTTL })},
 	{"VELA_LINK_RETENTION", "link-retention", "7d", "how long expired link records are kept", durationSetting(func(c *Config) *time.Duration { return &c.LinkRetention })},
 	{"VELA_TRASH_RETENTION", "trash-retention", "14d", "how long deleted objects stay in the trash", durationSetting(func(c *Config) *time.Duration { return &c.TrashRetention })},
+	{"VELA_VERSION_LIMIT", "version-limit", "50", "previous versions kept per file: a number, unlimited, or off", parseVersionLimit},
+	{"VELA_VERSION_RETENTION", "version-retention", "14d", "how long a previous version is kept after it was replaced", durationSetting(func(c *Config) *time.Duration { return &c.VersionRetention })},
 	{"VELA_JANITOR_INTERVAL", "janitor-interval", "24h", "interval between janitor passes", durationSetting(func(c *Config) *time.Duration { return &c.JanitorInterval })},
 	{"VELA_SITE_TITLE", "site-title", "Vela", "title of the HTML index", stringSetting(func(c *Config) *string { return &c.SiteTitle })},
 	{"VELA_THEME_DIR", "theme-dir", "", "directory with theme overrides for the HTML index", stringSetting(func(c *Config) *string { return &c.ThemeDir })},
@@ -205,6 +212,7 @@ func (c *Config) validate() error {
 	check(c.LinkDefaultTTL <= c.LinkMaxTTL, "VELA_LINK_DEFAULT_TTL (%s) must not exceed VELA_LINK_MAX_TTL (%s)",
 		api.FormatDuration(c.LinkDefaultTTL), api.FormatDuration(c.LinkMaxTTL))
 	check(c.TrashRetention > 0, "VELA_TRASH_RETENTION must be positive")
+	check(c.VersionRetention > 0, "VELA_VERSION_RETENTION must be positive (disable versions with VELA_VERSION_LIMIT=off)")
 	check(c.JanitorInterval >= time.Minute, "VELA_JANITOR_INTERVAL must be at least 1m")
 	check(c.SiteTitle != "", "VELA_SITE_TITLE must not be empty")
 	check(c.WebSessionIdle >= time.Minute, "VELA_WEB_SESSION_IDLE must be at least 1m")
@@ -311,6 +319,26 @@ func parseVisibility(c *Config, v string) error {
 	vis, err := api.ParseVisibility(v)
 	c.DefaultVisibility = vis
 	return err
+}
+
+// parseVersionLimit spells the special values out as words. A bare 0 could
+// mean either "none" or "no limit", and guessing wrong would delete history,
+// so it is refused.
+func parseVersionLimit(c *Config, v string) error {
+	switch v = strings.ToLower(strings.TrimSpace(v)); v {
+	case "off":
+		c.VersionLimit = api.VersionsOff
+		return nil
+	case "unlimited":
+		c.VersionLimit = api.VersionsUnlimited
+		return nil
+	}
+	n, err := strconv.Atoi(v)
+	if err != nil || n < 1 {
+		return fmt.Errorf("%q must be a positive number, unlimited or off", v)
+	}
+	c.VersionLimit = n
+	return nil
 }
 
 func parseRobots(c *Config, v string) error {

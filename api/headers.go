@@ -23,6 +23,9 @@ const (
 	RouteLinks  = APIPrefix + "/links"
 	// RouteSymlinks creates symlinks (docs/SPEC-symlinks.md).
 	RouteSymlinks = APIPrefix + "/symlinks"
+	// RouteVersions serves the previous versions of files
+	// (docs/SPEC-versions.md).
+	RouteVersions = APIPrefix + "/versions"
 	RouteHealth   = "/healthz"
 )
 

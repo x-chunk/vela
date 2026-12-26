@@ -170,6 +170,12 @@ type Limits struct {
 	MaxCreateBytes int64  `json:"max_create_bytes"`
 	LinkDefaultTTL string `json:"link_default_ttl"`
 	LinkMaxTTL     string `json:"link_max_ttl"`
+	// MaxVersions is how many previous versions of a file the server keeps:
+	// a positive number, VersionsOff or VersionsUnlimited. It is meaningful
+	// only when Features.Versions is set.
+	MaxVersions int `json:"max_versions"`
+	// VersionRetention is how long a version is kept after it was replaced.
+	VersionRetention string `json:"version_retention"`
 }
 
 // Info is the response of GET /api/v1/info.
@@ -192,6 +198,10 @@ type Features struct {
 	SymlinkTreeSkip bool `json:"symlink_tree_skip"`
 	// TextEdits announces PATCH /api/v1/content/{path} (docs/SPEC-edits.md).
 	TextEdits bool `json:"text_edits"`
+	// Versions announces /api/v1/versions (docs/SPEC-versions.md). It says
+	// that the endpoints exist; Limits.MaxVersions tells whether replaced
+	// content is being kept.
+	Versions bool `json:"versions"`
 }
 
 // Health is the response of GET /healthz.

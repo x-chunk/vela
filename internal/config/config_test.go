@@ -124,6 +124,29 @@ func TestValidation(t *testing.T) {
 	}
 }
 
+func TestVersionSettings(t *testing.T) {
+	t.Parallel()
+	c, err := Load(nil, env(nil))
+	if err != nil || c.VersionLimit != 50 || c.VersionRetention != 14*api.Day {
+		t.Fatalf("defaults = %d, %s, %v", c.VersionLimit, c.VersionRetention, err)
+	}
+	for v, want := range map[string]int{"7": 7, "off": api.VersionsOff, " Unlimited ": api.VersionsUnlimited} {
+		c, err := Load(nil, env(map[string]string{"VELA_VERSION_LIMIT": v}))
+		if err != nil || c.VersionLimit != want {
+			t.Errorf("limit %q = %+v, %v", v, c, err)
+		}
+	}
+	// 0 and -1 are ambiguous between "none" and "no limit".
+	for _, v := range []string{"0", "-1", "", "many", "1.5"} {
+		if _, err := Load(nil, env(map[string]string{"VELA_VERSION_LIMIT": v})); err == nil || !strings.Contains(err.Error(), "VELA_VERSION_LIMIT") {
+			t.Errorf("limit %q accepted: %v", v, err)
+		}
+	}
+	if _, err := Load(nil, env(map[string]string{"VELA_VERSION_RETENTION": "0s"})); err == nil {
+		t.Error("zero retention accepted")
+	}
+}
+
 func TestRootIndex(t *testing.T) {
 	for _, value := range []string{"on", "off", "inherit", "", "true"} {
 		t.Run(value, func(t *testing.T) {
