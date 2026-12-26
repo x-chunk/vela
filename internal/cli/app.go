@@ -54,6 +54,8 @@ type App struct {
 	HTTPClient *http.Client
 	// RetryBackoff overrides the client's retry delay (tests).
 	RetryBackoff func(int) time.Duration
+	// ResumeFrom overrides resumableThreshold (tests).
+	ResumeFrom int64
 
 	flagProfile string
 	flagURL     string
@@ -174,7 +176,7 @@ func (a *App) newRootCommand() *cobra.Command {
 		}
 	}
 	add("files", a.lsCommand(), a.statCommand(), a.putCommand(), a.newCommand(), a.editCommand(), a.getCommand(), a.catCommand(),
-		a.dirCommand(), a.mvCommand(), a.lnCommand(), a.rmCommand(), a.trashCommand(), a.versionsCommand(), a.metaCommand(), a.visCommand())
+		a.dirCommand(), a.mvCommand(), a.lnCommand(), a.rmCommand(), a.trashCommand(), a.versionsCommand(), a.uploadsCommand(), a.metaCommand(), a.visCommand())
 	add("share", a.shareCommand(), a.linksCommand(), a.urlCommand(), a.openCommand())
 	add("account", a.loginCommand(), a.logoutCommand(), a.whoamiCommand(), a.versionCommand())
 	root.SetHelpCommandGroupID("account")

@@ -41,6 +41,9 @@ type meta struct {
 	contentType string
 	disposition api.Disposition
 	expiresAt   *time.Time
+	// expires is the flag as given: a duration means a different time on
+	// every run, but still the same request.
+	expires string
 }
 
 func (m *metaFlags) parse(cmd *cobra.Command, s config.Settings, now time.Time) (meta, error) {
@@ -90,7 +93,7 @@ func (m *metaFlags) parse(cmd *cobra.Command, s config.Settings, now time.Time) 
 		if t == nil {
 			return out, usagef("--expires none makes no sense for a new upload; omit the flag")
 		}
-		out.expiresAt = t
+		out.expiresAt, out.expires = t, m.expires
 	}
 	return out, nil
 }

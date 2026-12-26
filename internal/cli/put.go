@@ -43,7 +43,9 @@ func (a *App) putCommand() *cobra.Command {
 			"argument the file goes to the root. Existing files are never overwritten without --force.\n\n" +
 			"With -r, directories are uploaded recursively: their contents land below the remote\n" +
 			"directory, keeping the structure. Symlinks are skipped, and so are hidden files unless\n" +
-			"--hidden is given. Use - as LOCAL to read from stdin.",
+			"--hidden is given. Use - as LOCAL to read from stdin.\n\n" +
+			"Large files are sent in parts. If the upload is interrupted, run the same command again\n" +
+			"to continue it (see vela uploads).",
 		Example: "  vela put report.pdf                      # -> report.pdf\n" +
 			"  vela put report.pdf docs/math/            # -> docs/math/report.pdf\n" +
 			"  vela put report.pdf docs/math/q1.pdf      # -> docs/math/q1.pdf\n" +
@@ -216,6 +218,10 @@ func (a *App) printPlan(plan []putItem) error {
 func (a *App) runPut(ctx context.Context, c *client.Client, plan []putItem, md meta, force bool, jobs int) error {
 	results := make([]*api.Object, len(plan))
 	errs := make([]error, len(plan))
+	resumable, err := a.wantsResumable(ctx, c, plan)
+	if err != nil {
+		return err
+	}
 	showBar := len(plan) == 1 && a.progressEnabled()
 
 	var wg sync.WaitGroup
@@ -226,7 +232,7 @@ func (a *App) runPut(ctx context.Context, c *client.Client, plan []putItem, md m
 		go func(i int) {
 			defer wg.Done()
 			defer func() { <-sem }()
-			results[i], errs[i] = a.uploadOne(ctx, c, plan[i], md, force, showBar && plan[i].Size > progressThreshold)
+			results[i], errs[i] = a.uploadOne(ctx, c, plan[i], md, force, resumable, showBar && plan[i].Size > progressThreshold)
 			if len(plan) > 1 && errs[i] == nil {
 				a.printer.Infof("uploaded %s", plan[i].Remote)
 			}
@@ -275,7 +281,7 @@ func (a *App) printResultURL(o api.Object) {
 	a.printer.Printf("%s %s\n", o.Path, a.printer.Dim("(private; share it with: vela share "+o.Path+")"))
 }
 
-func (a *App) uploadOne(ctx context.Context, c *client.Client, it putItem, md meta, force, bar bool) (*api.Object, error) {
+func (a *App) uploadOne(ctx context.Context, c *client.Client, it putItem, md meta, force, resumable, bar bool) (*api.Object, error) {
 	opts := client.UploadOptions{
 		Size:        it.Size,
 		ContentType: md.contentType,
@@ -288,6 +294,7 @@ func (a *App) uploadOne(ctx context.Context, c *client.Client, it putItem, md me
 		CreateOnly:  !force,
 	}
 	var body io.Reader
+	var file *os.File
 	if it.stdin {
 		body = a.In
 	} else {
@@ -316,14 +323,22 @@ func (a *App) uploadOne(ctx context.Context, c *client.Client, it putItem, md me
 		}
 		opts.Size = n
 		opts.SHA256 = hex.EncodeToString(h.Sum(nil))
-		body = f
+		body, file = f, f
 	}
 	var prog *output.Progress
 	if bar {
 		prog = output.NewProgress(a.Err, it.Remote, opts.Size, a.colorEnabled(a.ErrIsTerminal()))
-		body = prog.Reader(body)
 	}
-	o, _, err := c.Upload(ctx, it.Remote, body, opts)
+	var o *api.Object
+	var err error
+	if file != nil && resumable && opts.Size >= a.resumeFrom() {
+		o, err = a.putResumable(ctx, c, it.Remote, file, opts, uploadRef(it.Remote, opts, md.expires), prog)
+	} else {
+		if prog != nil {
+			body = prog.Reader(body)
+		}
+		o, _, err = c.Upload(ctx, it.Remote, body, opts)
+	}
 	if prog != nil {
 		if err != nil {
 			prog.Abort()

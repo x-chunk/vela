@@ -25,6 +25,9 @@ type Progress struct {
 	color   bool
 	columns func() int
 	stopped bool
+	// base is where a transfer that started in the middle began.
+	base       int64
+	positioned bool
 }
 
 // NewProgress starts a bar for a transfer of total bytes. The caller enables
@@ -56,6 +59,23 @@ func (p *Progress) Reset() {
 	p.start = time.Now()
 	p.last = time.Time{}
 	p.mu.Unlock()
+}
+
+// Set moves the bar to done transferred bytes, for transfers that advance in
+// large steps or start in the middle. The rate covers only what is added
+// after the first call.
+func (p *Progress) Set(done int64) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.stopped {
+		return
+	}
+	if !p.positioned {
+		p.positioned, p.base, p.start = true, done, time.Now()
+	}
+	p.done = done
+	p.last = time.Now()
+	p.draw(p.last)
 }
 
 func (p *Progress) add(n int) {
@@ -91,7 +111,7 @@ func (p *Progress) draw(now time.Time) {
 		status += "  " + Size(p.done) + " / " + Size(p.total)
 	}
 	if el := now.Sub(p.start).Seconds(); columns >= 72 && el > 0.2 {
-		status += "  " + Size(int64(float64(p.done)/el)) + "/s"
+		status += "  " + Size(int64(float64(p.done-p.base)/el)) + "/s"
 	}
 	label, labelWidth := "", 0
 	if columns >= 40 {

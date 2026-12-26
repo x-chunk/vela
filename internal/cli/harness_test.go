@@ -31,6 +31,10 @@ type harness struct {
 	run func(ctx context.Context, stdin io.Reader, interactive bool, name string, args ...string) error
 	// onRequest, if set, sees every HTTP request the CLI sends.
 	onRequest func(*http.Request)
+	// fail, if set, can make a request fail before it is sent.
+	fail func(*http.Request) error
+	// resumeFrom is App.ResumeFrom.
+	resumeFrom int64
 	// tty makes stdin a terminal, so that commands ask for confirmation.
 	tty bool
 }
@@ -51,9 +55,9 @@ func (r result) json(t *testing.T, v any) {
 	}
 }
 
-func newHarness(t *testing.T) *harness {
+func newHarness(t *testing.T, opts ...testutil.Option) *harness {
 	t.Helper()
-	ts := testutil.NewServer(t)
+	ts := testutil.NewServer(t, opts...)
 	dir := t.TempDir()
 	h := &harness{t: t, ts: ts, dir: dir, config: filepath.Join(dir, "config", "config.toml"), env: map[string]string{}}
 	h.login(ts.AdminKey)
@@ -100,9 +104,15 @@ func (h *harness) execIn(stdin io.Reader, args ...string) result {
 			if h.onRequest != nil {
 				h.onRequest(r)
 			}
+			if h.fail != nil {
+				if err := h.fail(r); err != nil {
+					return nil, err
+				}
+			}
 			return http.DefaultTransport.RoundTrip(r)
 		})},
 		Now:          time.Now,
+		ResumeFrom:   h.resumeFrom,
 		RetryBackoff: func(int) time.Duration { return time.Millisecond },
 	}
 	code := a.Execute(context.Background(), args)
