@@ -157,6 +157,38 @@ type Version struct {
 	Seq int64
 }
 
+// Upload is a resumable upload session: what the client asked for, how much
+// of the content the server holds, and once finished, the outcome.
+type Upload struct {
+	ID   string
+	Path string
+	// Size is the declared size of the whole content.
+	Size     int64
+	PartSize int64
+	// BlobID is the blob being assembled. Until the session finishes it is
+	// the session that keeps the blob alive, afterwards the object.
+	BlobID string
+	// Token identifies the unfinished blob to the backend.
+	Token string
+	// Request is the validated request of the client, encoded by the service.
+	Request []byte
+	// ClientRef is an opaque value the client recognizes the session by.
+	ClientRef     string
+	ReceivedParts int
+	ReceivedBytes int64
+	// HashState is the state of the SHA-256 over the received bytes, and
+	// Sniff the beginning of the content, for detecting its type.
+	HashState []byte
+	Sniff     []byte
+	CreatedBy string
+	CreatedAt time.Time
+	ExpiresAt time.Time
+	// CompletedAt is set once the object exists; Result is the encoded
+	// response, repeated to a client that missed it.
+	CompletedAt *time.Time
+	Result      []byte
+}
+
 // BlobRef is a blob that some row owns, with what it must contain.
 type BlobRef struct {
 	BlobID string

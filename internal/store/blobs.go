@@ -19,10 +19,16 @@ var blobOwners = []struct {
 	table string
 	// label describes the owner of a blob in maintenance reports.
 	label string
+	// pending, when set, is the condition under which rows of the table own
+	// a blob that is still being assembled: it must not be collected, but it
+	// is no content yet, so copies of the store do not need it.
+	pending string
 }{
-	{"objects", `path`},
-	{"trash", `original_path || ' (in the trash)'`},
-	{"versions", `COALESCE((SELECT path FROM objects o WHERE o.id = object_id),
+	{table: "objects", label: `path`},
+	{table: "trash", label: `original_path || ' (in the trash)'`},
+	// A finished upload has handed its blob over to an object.
+	{table: "uploads", pending: `completed_at IS NULL`},
+	{table: "versions", label: `COALESCE((SELECT path FROM objects o WHERE o.id = object_id),
 		(SELECT original_path FROM trash x WHERE x.object_id = versions.object_id), object_id) || ' (version ' || id || ')'`},
 }
 
@@ -33,6 +39,9 @@ func (q reads) BlobReferenced(ctx context.Context, blobID string) (bool, error) 
 	args := make([]any, len(blobOwners))
 	for i, o := range blobOwners {
 		parts[i] = `SELECT 1 FROM ` + o.table + ` WHERE blob_id = ?`
+		if o.pending != "" {
+			parts[i] += ` AND ` + o.pending
+		}
 		args[i] = blobID
 	}
 	var one int
@@ -49,9 +58,11 @@ func (q reads) BlobReferenced(ctx context.Context, blobID string) (bool, error) 
 // BlobRefs lists every blob a complete copy of the store must contain, with
 // its expected size and digest.
 func (q reads) BlobRefs(ctx context.Context) ([]domain.BlobRef, error) {
-	parts := make([]string, len(blobOwners))
-	for i, o := range blobOwners {
-		parts[i] = `SELECT blob_id, size, sha256, ` + o.label + ` FROM ` + o.table + ` WHERE blob_id IS NOT NULL`
+	var parts []string
+	for _, o := range blobOwners {
+		if o.pending == "" {
+			parts = append(parts, `SELECT blob_id, size, sha256, `+o.label+` FROM `+o.table+` WHERE blob_id IS NOT NULL`)
+		}
 	}
 	rows, err := q.db.QueryContext(ctx, strings.Join(parts, ` UNION ALL `))
 	if err != nil {
