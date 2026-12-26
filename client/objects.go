@@ -250,7 +250,11 @@ type DownloadInfo struct {
 
 // Download opens an object's content. The caller must close the reader.
 func (c *Client) Download(ctx context.Context, path string) (io.ReadCloser, *DownloadInfo, error) {
-	res, err := c.send(ctx, request{method: http.MethodGet, route: api.RouteCont + "/" + escape(path), idempotent: true})
+	return c.download(ctx, api.RouteCont+"/"+escape(path))
+}
+
+func (c *Client) download(ctx context.Context, route string) (io.ReadCloser, *DownloadInfo, error) {
+	res, err := c.send(ctx, request{method: http.MethodGet, route: route, idempotent: true})
 	if err != nil {
 		return nil, nil, err
 	}
