@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"go.xchunk.org/vela/api"
+	"go.xchunk.org/vela/client"
 	"go.xchunk.org/vela/internal/keys"
 	"go.xchunk.org/vela/internal/service"
 	"go.xchunk.org/vela/internal/wire"
@@ -182,6 +183,17 @@ func TestServeHealthcheckBackup(t *testing.T) {
 	_ = res.Body.Close()
 	if res.StatusCode != http.StatusCreated {
 		t.Fatalf("upload status = %d", res.StatusCode)
+	}
+	// The configured defaults reach the service: a server that forgot to pass
+	// the version limit would silently keep no history at all.
+	c, err := client.New("http://"+addr.String(), strings.TrimSpace(kr.stdout))
+	if err != nil {
+		t.Fatal(err)
+	}
+	info, err := c.Info(context.Background())
+	if err != nil || info.Limits.MaxVersions != 50 || info.Limits.VersionRetention != "336h" ||
+		info.Limits.UploadPartBytes != 8<<20 || info.Limits.UploadSessionTTL != "24h" {
+		t.Fatalf("limits = %+v, %v", info, err)
 	}
 	dest := filepath.Join(t.TempDir(), "backup")
 	r := execute(t, context.Background(), vars, nil, "backup", dest)
