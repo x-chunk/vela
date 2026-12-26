@@ -37,6 +37,9 @@ type Object struct {
 	Path string
 	// Kind is KindFile or KindSymlink; the empty value means a file.
 	Kind Kind
+	// Placeholder marks the empty file that keeps an explicitly created
+	// directory alive. The store leaves it out unless asked.
+	Placeholder bool
 	// TargetID is the ID of the file a symlink refers to, "" for files.
 	TargetID string
 	// Target is what the read that loaded a symlink found behind TargetID;
@@ -110,8 +113,9 @@ func stricter(a, b api.Visibility) api.Visibility {
 
 // LiveAt reports whether o can deliver content at now: it has not expired
 // and, for a symlink, its target is live and has not expired either.
+// A placeholder never delivers anything.
 func (o *Object) LiveAt(now time.Time) bool {
-	if o.ExpiredAt(now) {
+	if o.Placeholder || o.ExpiredAt(now) {
 		return false
 	}
 	if !o.IsSymlink() {
@@ -294,6 +298,10 @@ type ListQuery struct {
 	TargetID string
 	// Tags, when non-empty, selects objects whose own tags match it.
 	Tags api.TagFilter
+	// IncludePlaceholders also returns the placeholders of explicit
+	// directories. They are hidden otherwise, but still make their
+	// directories appear in an unfiltered, non-recursive listing.
+	IncludePlaceholders bool
 	// TargetWithin, when non-empty, hides symlinks that are effectively
 	// private and whose target lies outside this prefix. Signed-in web views
 	// use it so that a symlink inside the key's prefix cannot reveal a
@@ -326,6 +334,8 @@ type TrashQuery struct {
 	Path string
 	// Tags, when non-empty, selects entries whose object's tags match it.
 	Tags api.TagFilter
+	// IncludePlaceholders also returns placeholders of directories.
+	IncludePlaceholders bool
 	// BeforeSeq is the exclusive cursor: entries with a smaller Seq follow.
 	// Zero means from the newest.
 	BeforeSeq int64

@@ -32,7 +32,7 @@ func (s *Service) Info(p Principal) api.Info {
 			UploadPartBytes:  s.opts.UploadPartSize,
 			UploadSessionTTL: api.FormatDuration(s.opts.UploadSessionTTL),
 		},
-		Features: api.Features{Symlinks: true, SymlinkTreeSkip: true, TextEdits: true, Versions: true, MoveReplace: true, ModifiedAt: true, ResumableUploads: true},
+		Features: api.Features{Symlinks: true, SymlinkTreeSkip: true, TextEdits: true, Versions: true, MoveReplace: true, ModifiedAt: true, ResumableUploads: true, EmptyDirs: true},
 	}
 }
 
@@ -50,9 +50,12 @@ type ListParams struct {
 	// which must lie inside the key's prefix.
 	Target string
 	// Tags selects objects by their own tags.
-	Tags   api.TagFilter
-	Limit  int
-	Cursor string
+	Tags api.TagFilter
+	// IncludePlaceholders also returns the hidden objects that keep empty
+	// directories alive.
+	IncludePlaceholders bool
+	Limit               int
+	Cursor              string
 }
 
 // Listing limits from spec section 10.4.
@@ -95,6 +98,8 @@ func (s *Service) List(ctx context.Context, p Principal, lp ListParams) (api.Lis
 		Tags:         lp.Tags,
 		After:        after,
 		Limit:        limit,
+
+		IncludePlaceholders: lp.IncludePlaceholders,
 	}
 	if lp.Kind != "" && !lp.Kind.Valid() {
 		return api.Listing{}, invalidf("kind must be file or symlink")
@@ -115,7 +120,8 @@ func (s *Service) List(ctx context.Context, p Principal, lp ListParams) (api.Lis
 		case isNotFound(err) || (err == nil && o.IsSymlink()):
 			// A filter, not a lookup: nothing refers to a missing object,
 			// and symlinks never refer to symlinks.
-			return api.Listing{Prefix: prefix, Dirs: []string{}, Objects: []api.Object{}}, nil
+			exists, err := s.dirExists(ctx, prefix, within)
+			return api.Listing{Prefix: prefix, Dirs: []string{}, Objects: []api.Object{}, Exists: exists}, err
 		case err != nil:
 			return api.Listing{}, err
 		}
@@ -136,7 +142,23 @@ func (s *Service) List(ctx context.Context, p Principal, lp ListParams) (api.Lis
 	if res.More {
 		out.NextCursor = encodeCursor(res.Last)
 	}
+	// Anything found, now or on an earlier page, proves the directory.
+	if out.Exists = len(out.Dirs) > 0 || len(out.Objects) > 0 || after != ""; !out.Exists {
+		if out.Exists, err = s.dirExists(ctx, prefix, within); err != nil {
+			return api.Listing{}, err
+		}
+	}
 	return out, nil
+}
+
+// dirExists reports whether anything lies below prefix or, if the key sees
+// only a part of it, below that part. The root always exists.
+func (s *Service) dirExists(ctx context.Context, prefix, within string) (bool, error) {
+	if prefix == "" {
+		return true, nil
+	}
+	first, err := s.store.FirstUnder(ctx, narrower(prefix, within))
+	return first != "", err
 }
 
 // objectFor resolves an object path for a principal, enforcing scope and
@@ -389,7 +411,7 @@ func (s *Service) Create(ctx context.Context, p Principal, req api.CreateObjectR
 		if err := s.checkFree(ctx, w, path); err != nil {
 			return err
 		}
-		return w.InsertObject(ctx, o)
+		return s.insertObject(ctx, w, o, now)
 	})
 	if err != nil {
 		s.deleteBlob(b.id)
@@ -506,7 +528,7 @@ func (s *Service) storeUpload(ctx context.Context, w Writer, p Principal, in Upl
 	}
 	if existing == nil {
 		o := s.newObjectFrom(in.Path, b, m, now)
-		return o, true, w.InsertObject(ctx, o)
+		return o, true, s.insertObject(ctx, w, o, now)
 	}
 	o := *existing
 	contentType := m.contentType

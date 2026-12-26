@@ -14,7 +14,7 @@ import (
 
 // objectCols are the columns of an objects row, in the order of objectArgs.
 const objectCols = `id, path, kind, target_id, blob_id, size, sha256, content_type, disposition, visibility,
-	title, description, tags, created_at, updated_at, expires_at, revision, modified_at`
+	title, description, tags, created_at, updated_at, expires_at, revision, modified_at, placeholder`
 
 // Every read of an object also resolves its symlink target in the same
 // statement: the live target (t) and, failing that, the target's trash entry
@@ -73,7 +73,7 @@ func scanObject(sc scanner) (domain.Object, error) {
 		tSize, tExpires, tModified                   sql.NullInt64
 	)
 	err := sc.Scan(&o.ID, &o.Path, &kind, &target, &blobID, &o.Size, &o.SHA256, &o.ContentType, &disp, &vis,
-		&o.Title, &o.Description, &tags, &created, &updated, &expires, &o.Revision, &modified,
+		&o.Title, &o.Description, &tags, &created, &updated, &expires, &o.Revision, &modified, &o.Placeholder,
 		&tID, &tPath, &tBlob, &tSize, &tSHA, &tType, &tVis, &tExpires, &tModified, &ttPath)
 	if err != nil {
 		return domain.Object{}, mapErr(err)
@@ -132,7 +132,7 @@ func objectArgs(o *domain.Object) ([]any, error) {
 	}
 	return []any{o.ID, o.Path, string(kind), target, blobID, size, sum, contentType, string(o.Disposition),
 		string(o.Visibility), o.Title, o.Description, string(tagJSON), ms(o.CreatedAt), ms(o.UpdatedAt),
-		nullMS(o.ExpiresAt), o.Revision, ms(modified)}, nil
+		nullMS(o.ExpiresAt), o.Revision, ms(modified), o.Placeholder}, nil
 }
 
 // marks returns n comma-separated placeholders.
@@ -155,9 +155,16 @@ func (q reads) queryObjects(ctx context.Context, query string, args ...any) ([]d
 	return out, rows.Err()
 }
 
-// ObjectByPath returns the object at path or domain.ErrNotFound.
+// ObjectByPath returns the object at path or domain.ErrNotFound, also for a
+// placeholder (see PlaceholderAt).
 func (q reads) ObjectByPath(ctx context.Context, path string) (domain.Object, error) {
-	return scanObject(q.db.QueryRowContext(ctx, objectSelect+` WHERE o.path = ?`, path))
+	return scanObject(q.db.QueryRowContext(ctx, objectSelect+` WHERE o.path = ? AND o.placeholder = 0`, path))
+}
+
+// PlaceholderAt returns the placeholder of the directory prefix, or
+// domain.ErrNotFound if the directory was not created explicitly.
+func (q reads) PlaceholderAt(ctx context.Context, prefix string) (domain.Object, error) {
+	return scanObject(q.db.QueryRowContext(ctx, objectSelect+` WHERE o.path = ? AND o.placeholder = 1`, prefix+api.PlaceholderName))
 }
 
 // ObjectByID returns the object with id or domain.ErrNotFound.
@@ -186,12 +193,23 @@ func (q reads) FirstExisting(ctx context.Context, paths []string) (string, error
 	return p, nil
 }
 
-// FirstUnder returns the first object path below prefix, or "" if the
-// directory is empty.
+// FirstUnder returns the first object path below prefix, placeholders
+// included, or "" if there is no such directory.
 func (q reads) FirstUnder(ctx context.Context, prefix string) (string, error) {
+	return q.FirstUnderExcept(ctx, prefix, "")
+}
+
+// FirstUnderExcept is FirstUnder leaving out one path. The empty prefix
+// covers everything.
+func (q reads) FirstUnderExcept(ctx context.Context, prefix, except string) (string, error) {
+	query := `SELECT path FROM objects WHERE path >= ? AND path <> ?`
+	args := []any{prefix, except}
+	if prefix != "" {
+		query += ` AND path < ?`
+		args = append(args, prefixUpper(prefix))
+	}
 	var p string
-	err := q.db.QueryRowContext(ctx, `SELECT path FROM objects WHERE path >= ? AND path < ? ORDER BY path LIMIT 1`,
-		prefix, prefixUpper(prefix)).Scan(&p)
+	err := q.db.QueryRowContext(ctx, query+` ORDER BY path LIMIT 1`, args...).Scan(&p)
 	if err == sql.ErrNoRows {
 		return "", nil
 	}
@@ -201,7 +219,8 @@ func (q reads) FirstUnder(ctx context.Context, prefix string) (string, error) {
 	return p, nil
 }
 
-// ObjectsUnder returns every object below prefix in path order.
+// ObjectsUnder returns every object below prefix in path order,
+// placeholders included.
 func (q reads) ObjectsUnder(ctx context.Context, prefix string) ([]domain.Object, error) {
 	if prefix == "" {
 		return q.queryObjects(ctx, objectSelect+` ORDER BY o.path`)
@@ -239,7 +258,7 @@ func (q reads) HasLiveObjects(ctx context.Context, prefix string, now time.Time)
 }
 
 func (q reads) hasLiveObjects(ctx context.Context, prefix string, now time.Time, publicOnly bool) (bool, error) {
-	query := `SELECT EXISTS(SELECT 1 FROM objects o` + fmt.Sprintf(targetJoin, "o") + ` WHERE ` + liveSQL
+	query := `SELECT EXISTS(SELECT 1 FROM objects o` + fmt.Sprintf(targetJoin, "o") + ` WHERE o.placeholder = 0 AND ` + liveSQL
 	args := []any{ms(now), ms(now)}
 	if publicOnly {
 		query += " AND " + effectiveVisibilitySQL + " = 'public'"
@@ -262,7 +281,7 @@ func (q reads) DirStats(ctx context.Context, prefix string, now time.Time) (int,
 		latest sql.NullInt64
 	)
 	query := `SELECT COUNT(*), MAX(o.updated_at) FROM objects o` + fmt.Sprintf(targetJoin, "o") +
-		` WHERE ` + effectiveVisibilitySQL + ` = 'public' AND ` + liveSQL
+		` WHERE o.placeholder = 0 AND ` + effectiveVisibilitySQL + ` = 'public' AND ` + liveSQL
 	args := []any{ms(now), ms(now)}
 	if prefix != "" {
 		query += " AND o.path >= ? AND o.path < ?"
@@ -297,6 +316,7 @@ func (q reads) ListObjects(ctx context.Context, lq domain.ListQuery) (domain.Lis
 		where = append(where, "o.path < ?")
 		filterArgs = append(filterArgs, upper)
 	}
+	scoped := len(where) // conditions after these are filters
 	if len(lq.Visibilities) > 0 {
 		where = append(where, effectiveVisibilitySQL+" IN ("+marks(len(lq.Visibilities))+")")
 		for _, v := range lq.Visibilities {
@@ -326,6 +346,19 @@ func (q reads) ListObjects(ctx context.Context, lq domain.ListQuery) (domain.Lis
 	if lq.TargetWithin != "" {
 		where = append(where, "(o.kind = 'file' OR "+effectiveVisibilitySQL+" <> 'private' OR (t.path >= ? AND t.path < ?))")
 		filterArgs = append(filterArgs, lq.TargetWithin, prefixUpper(lq.TargetWithin))
+	}
+
+	if !lq.IncludePlaceholders {
+		// This is where placeholders are hidden from every listing. An
+		// unfiltered directory listing still meets those of its
+		// sub-directories, and only turns them into directory entries;
+		// filters and recursive listings are about objects alone.
+		if lq.Recursive || len(where) > scoped {
+			where = append(where, "o.placeholder = 0")
+		} else {
+			where = append(where, "(o.placeholder = 0 OR o.path <> ?)")
+			filterArgs = append(filterArgs, lq.Prefix+api.PlaceholderName)
+		}
 	}
 
 	// start is the lower bound for the next query; inclusive tells whether
@@ -458,7 +491,7 @@ func (t *Tx) UpdateObject(ctx context.Context, o domain.Object) error {
 	}
 	res, err := t.tx.ExecContext(ctx, `UPDATE objects SET id = ?, path = ?, kind = ?, target_id = ?, blob_id = ?, size = ?, sha256 = ?,
 		content_type = ?, disposition = ?, visibility = ?, title = ?, description = ?, tags = ?,
-		created_at = ?, updated_at = ?, expires_at = ?, revision = ?, modified_at = ? WHERE id = ?`, append(args, o.ID)...)
+		created_at = ?, updated_at = ?, expires_at = ?, revision = ?, modified_at = ?, placeholder = ? WHERE id = ?`, append(args, o.ID)...)
 	if err != nil {
 		return fmt.Errorf("update object: %w", mapErr(err))
 	}

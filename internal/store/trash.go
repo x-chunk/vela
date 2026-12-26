@@ -14,7 +14,7 @@ import (
 // trashExtraCols are the trash-specific columns.
 const (
 	trashObjectCols = `object_id, original_path, kind, target_id, blob_id, size, sha256, content_type, disposition, visibility,
-	title, description, tags, created_at, updated_at, expires_at, revision, modified_at`
+	title, description, tags, created_at, updated_at, expires_at, revision, modified_at, placeholder`
 	trashExtraCols = `id, deleted_at, deleted_by_key, seq`
 	trashCols      = trashObjectCols + `, ` + trashExtraCols
 )
@@ -90,6 +90,9 @@ func (q reads) ListTrash(ctx context.Context, tq domain.TrashQuery) ([]domain.Tr
 		cond, tagArgs := tagFilterSQL("x", tq.Tags)
 		conds = append(conds, cond)
 		args = append(args, tagArgs...)
+	}
+	if !tq.IncludePlaceholders {
+		conds = append(conds, "x.placeholder = 0")
 	}
 	if tq.BeforeSeq > 0 {
 		conds = append(conds, "x.seq < ?")

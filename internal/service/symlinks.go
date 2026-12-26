@@ -248,7 +248,7 @@ func (s *Service) insertSymlink(ctx context.Context, w Writer, path string, src,
 		copyMetaFrom(&o, src)
 	}
 	sm.meta.apply(&o)
-	return o.ID, w.InsertObject(ctx, o)
+	return o.ID, s.insertObject(ctx, w, o, now)
 }
 
 // retargetSymlink points an existing symlink at a new target in place.
@@ -327,7 +327,7 @@ func (s *Service) CreateSymlinkTree(ctx context.Context, p Principal, req api.Cr
 			return err
 		}
 		objs = slices.DeleteFunc(objs, func(o domain.Object) bool {
-			return (nested && api.IsWithin(o.Path, path)) || (req.SkipSymlinks && o.IsSymlink())
+			return o.Placeholder || (nested && api.IsWithin(o.Path, path)) || (req.SkipSymlinks && o.IsSymlink())
 		})
 		if len(objs) == 0 {
 			return notFoundf("no objects under %s", source)

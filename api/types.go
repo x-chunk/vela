@@ -42,6 +42,10 @@ type Object struct {
 	Revision int64 `json:"revision"`
 	// URL is the public URL, or nil when the object is effectively private.
 	URL *string `json:"url"`
+	// Placeholder marks the hidden object that keeps an empty directory
+	// alive (docs/SPEC-folders.md). Only listings that ask for placeholders
+	// contain them.
+	Placeholder bool `json:"placeholder,omitempty"`
 }
 
 // Listing is the response of GET /api/v1/objects.
@@ -52,6 +56,11 @@ type Listing struct {
 	Dirs       []string `json:"dirs"`
 	Objects    []Object `json:"objects"`
 	NextCursor string   `json:"next_cursor"`
+	// Exists tells an empty directory from one that does not exist: it is
+	// true when anything at all lies below Prefix, whether or not the filters
+	// of the request match it. Servers without features.empty_dirs never set
+	// it.
+	Exists bool `json:"exists"`
 }
 
 // Content encodings accepted by POST /api/v1/objects.
@@ -117,6 +126,10 @@ type MoveResponse struct {
 }
 
 // DeleteResponse reports deleted objects. TrashIDs is empty for purges.
+//
+// Deleted counts files and symlinks. TrashIDs also holds the entries of the
+// explicit directories that a recursive deletion took along, so restoring
+// every ID brings back the whole tree.
 type DeleteResponse struct {
 	Deleted  int      `json:"deleted"`
 	TrashIDs []string `json:"trash_ids"`
@@ -246,6 +259,9 @@ type Features struct {
 	ModifiedAt bool `json:"modified_at"`
 	// ResumableUploads announces /api/v1/uploads (docs/SPEC-uploads.md).
 	ResumableUploads bool `json:"resumable_uploads"`
+	// EmptyDirs announces /api/v1/folders, Listing.Exists and
+	// include_placeholders (docs/SPEC-folders.md).
+	EmptyDirs bool `json:"empty_dirs"`
 }
 
 // Health is the response of GET /healthz.

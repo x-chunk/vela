@@ -89,7 +89,16 @@ func (s *Service) Delete(ctx context.Context, p Principal, dp DeleteParams) (api
 				return notFoundf("no objects under %s", path)
 			}
 		}
+		files := countFiles(objs)
 		for _, o := range objs {
+			if o.Placeholder && files == 0 {
+				// A tree of nothing but empty directories leaves no trace in
+				// the trash.
+				if err := s.dropPlaceholder(ctx, w, o, now); err != nil {
+					return err
+				}
+				continue
+			}
 			if dp.Purge {
 				if err := w.DeleteObject(ctx, o.ID); err != nil {
 					return err
@@ -105,7 +114,7 @@ func (s *Service) Delete(ctx context.Context, p Principal, dp DeleteParams) (api
 			}
 			resp.TrashIDs = append(resp.TrashIDs, id)
 		}
-		resp.Deleted = len(objs)
+		resp.Deleted = files
 		resp.SymlinksAffected, err = symlinksAffected(ctx, w, objs, p.Prefix)
 		return err
 	})
@@ -121,9 +130,11 @@ type TrashParams struct {
 	// Path selects entries with exactly this original path.
 	Path string
 	// Tags selects entries by the tags of their object.
-	Tags   api.TagFilter
-	Limit  int
-	Cursor string
+	Tags api.TagFilter
+	// IncludePlaceholders also returns the entries of explicit directories.
+	IncludePlaceholders bool
+	Limit               int
+	Cursor              string
 }
 
 // ListTrash lists trash entries, newest first.
@@ -131,7 +142,7 @@ func (s *Service) ListTrash(ctx context.Context, p Principal, tp TrashParams) (a
 	if err := p.require(api.ScopeRW); err != nil {
 		return api.TrashList{}, err
 	}
-	q := domain.TrashQuery{Tags: tp.Tags}
+	q := domain.TrashQuery{Tags: tp.Tags, IncludePlaceholders: tp.IncludePlaceholders}
 	var err error
 	if q.Prefix, err = api.CleanPrefix(tp.Prefix); err != nil {
 		return api.TrashList{}, pathError(err)
@@ -220,6 +231,13 @@ func (s *Service) Restore(ctx context.Context, p Principal, id string, req api.R
 			return err
 		}
 		o := e.Object
+		if o.Placeholder {
+			if target != "" && target != o.Path {
+				return invalidf("the entry of a directory can only be restored to %s", api.ParentPrefix(o.Path))
+			}
+			result, err = s.restorePlaceholder(ctx, w, e, now)
+			return err
+		}
 		if target != "" {
 			o.Path = target
 		}
@@ -240,7 +258,13 @@ func (s *Service) Restore(ctx context.Context, p Principal, id string, req api.R
 			return err
 		}
 		result = o
-		return w.InsertObject(ctx, o)
+		if err := s.insertObject(ctx, w, o, now); err != nil {
+			return err
+		}
+		if o.Path != e.Object.Path {
+			return nil
+		}
+		return s.restoreFolders(ctx, w, p, e, now)
 	})
 	if err != nil {
 		return api.Object{}, err
@@ -300,7 +324,7 @@ func (s *Service) purgeTrashBefore(ctx context.Context, cutoff time.Time, within
 		if err != nil || len(entries) == 0 {
 			return out, err
 		}
-		purged, affected := 0, 0
+		purged, affected, files := 0, 0, 0
 		now := s.now()
 		err = s.store.Update(ctx, func(w Writer) error {
 			var gone []domain.Object
@@ -316,12 +340,13 @@ func (s *Service) purgeTrashBefore(ctx context.Context, cutoff time.Time, within
 			}
 			var err error
 			affected, err = symlinksAffected(ctx, w, gone, within)
+			files = countFiles(gone)
 			return err
 		})
 		if err != nil {
 			return out, err
 		}
-		out.Purged += purged
+		out.Purged += files
 		out.SymlinksAffected += affected
 		if len(entries) < batch || purged == 0 {
 			return out, nil // done, or no progress: avoid spinning

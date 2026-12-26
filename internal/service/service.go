@@ -208,6 +208,7 @@ func (s *Service) objectDTO(o domain.Object, prefix string, now time.Time) api.O
 		ModifiedAt:          o.ModifiedAt.UTC(),
 		Expired:             o.ExpiredAt(now),
 		Revision:            o.Revision,
+		Placeholder:         o.Placeholder,
 	}
 	if dto.Tags == nil {
 		dto.Tags = []string{}
@@ -419,8 +420,7 @@ func checkConflicts(ctx context.Context, r Reader, path string, ignore map[strin
 			return err
 		}
 		if p != "" {
-			return newErr(ErrPathConflict, map[string]any{"conflicting_path": p},
-				"%s is a directory (it contains %s)", path, p)
+			return directoryConflict(path, p)
 		}
 		return nil
 	}
@@ -430,11 +430,18 @@ func checkConflicts(ctx context.Context, r Reader, path string, ignore map[strin
 	}
 	for _, o := range under {
 		if !ignore[o.Path] {
-			return newErr(ErrPathConflict, map[string]any{"conflicting_path": o.Path},
-				"%s is a directory (it contains %s)", path, o.Path)
+			return directoryConflict(path, o.Path)
 		}
 	}
 	return nil
+}
+
+func directoryConflict(path, inside string) error {
+	at := conflictLocation(inside)
+	if at == path+"/" {
+		return newErr(ErrPathConflict, map[string]any{"conflicting_path": at}, "%s is a directory", path)
+	}
+	return newErr(ErrPathConflict, map[string]any{"conflicting_path": at}, "%s is a directory (it contains %s)", path, at)
 }
 
 // trashObject moves an object into the trash inside a transaction.

@@ -28,6 +28,9 @@ const (
 	RouteVersions = APIPrefix + "/versions"
 	// RouteUploads manages resumable uploads (docs/SPEC-uploads.md).
 	RouteUploads = APIPrefix + "/uploads"
+	// RouteFolders creates and removes empty directories
+	// (docs/SPEC-folders.md).
+	RouteFolders = APIPrefix + "/folders"
 	RouteHealth  = "/healthz"
 )
 

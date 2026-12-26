@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"go.xchunk.org/vela/api"
+	"go.xchunk.org/vela/internal/domain"
 )
 
 // maxReportedConflicts caps details.conflicts in a failed recursive move.
@@ -123,6 +124,7 @@ func (s *Service) moveTree(ctx context.Context, p Principal, req api.MoveRequest
 		}
 		targets := make([]string, len(objs))
 		var occupied, conflicts []string
+		var redundant []domain.Object
 		for i, o := range objs {
 			np := to + o.Path[len(from):]
 			// Re-validate: the new path may be too long or start with a
@@ -135,6 +137,18 @@ func (s *Service) moveTree(ctx context.Context, p Principal, req api.MoveRequest
 			}
 			targets[i] = np
 			if !moving[np] {
+				if o.Placeholder {
+					// It never displaces anything: whatever is at its new
+					// path already keeps the directory alive.
+					// So does the root, which needs no placeholder at all.
+					if taken, err := w.FirstExisting(ctx, []string{np}); err != nil {
+						return err
+					} else if taken != "" || to == "" && np == api.PlaceholderName {
+						redundant = append(redundant, o)
+						targets[i] = ""
+						continue
+					}
+				}
 				if _, err := w.ObjectByPath(ctx, np); err == nil {
 					occupied = append(occupied, np)
 					continue
@@ -144,7 +158,7 @@ func (s *Service) moveTree(ctx context.Context, p Principal, req api.MoveRequest
 			}
 			if err := checkConflicts(ctx, w, np, moving); err != nil {
 				if errors.Is(err, ErrPathConflict) {
-					conflicts = append(conflicts, np)
+					conflicts = append(conflicts, conflictLocation(np))
 					continue
 				}
 				return err
@@ -167,17 +181,31 @@ func (s *Service) moveTree(ctx context.Context, p Principal, req api.MoveRequest
 				return err
 			}
 		}
+		for _, o := range redundant {
+			if err := s.dropPlaceholder(ctx, w, o, now); err != nil {
+				return err
+			}
+		}
 		// Two phases, because a moved object's new path may equal another
 		// moved object's old path (a/b/ -> a/ maps a/b/b/c onto a/b/c while
 		// a/b/c itself moves to a/c). Parking every object on a unique
 		// placeholder path first keeps the UNIQUE(path) index satisfied.
-		for _, o := range objs {
+		for i, o := range objs {
+			if targets[i] == "" {
+				continue
+			}
 			o.Path = "\x00moving/" + o.ID
 			if err := w.UpdateObject(ctx, o); err != nil {
 				return err
 			}
 		}
 		for i, o := range objs {
+			if targets[i] == "" {
+				continue
+			}
+			if err := s.vacate(ctx, w, targets[i], now); err != nil {
+				return err
+			}
 			o.Path = targets[i]
 			o.UpdatedAt = now
 			o.Revision++
@@ -207,7 +235,7 @@ func (s *Service) moveTree(ctx context.Context, p Principal, req api.MoveRequest
 				return err
 			}
 		}
-		out.Moved, out.PoliciesMoved = len(objs), len(movingPolicies)
+		out.Moved, out.PoliciesMoved = countFiles(objs), len(movingPolicies)
 		return nil
 	})
 	if err != nil {

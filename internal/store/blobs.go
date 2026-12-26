@@ -80,10 +80,11 @@ func (q reads) BlobRefs(ctx context.Context) ([]domain.BlobRef, error) {
 	return out, rows.Err()
 }
 
-// CountObjects counts live and trashed objects, symlinks included.
+// CountObjects counts live and trashed objects, symlinks included and
+// placeholders of directories left out.
 func (q reads) CountObjects(ctx context.Context) (int, error) {
 	var n int
-	err := q.db.QueryRowContext(ctx, `SELECT (SELECT COUNT(*) FROM objects) + (SELECT COUNT(*) FROM trash)`).Scan(&n)
+	err := q.db.QueryRowContext(ctx, `SELECT (SELECT COUNT(*) FROM objects WHERE placeholder = 0) + (SELECT COUNT(*) FROM trash WHERE placeholder = 0)`).Scan(&n)
 	if err != nil {
 		return 0, fmt.Errorf("count objects: %w", err)
 	}

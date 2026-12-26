@@ -58,6 +58,9 @@ func (s *Server) apiRoutes() http.Handler {
 	route(api.RouteCont+"/{path...}", map[string]apiHandler{
 		http.MethodGet: s.handleDownload, http.MethodPut: s.handleUpload, http.MethodPatch: s.handleEdit,
 	})
+	route(api.RouteFolders+"/{path...}", map[string]apiHandler{
+		http.MethodGet: s.handleFolderStat, http.MethodPut: s.handleFolderCreate, http.MethodDelete: s.handleFolderRemove,
+	})
 	route(api.RouteMove, map[string]apiHandler{http.MethodPost: s.handleMove})
 	route(api.RouteSymlinks, map[string]apiHandler{http.MethodPost: s.handleSymlinkCreate})
 	route(api.RouteTrash, map[string]apiHandler{http.MethodGet: s.handleTrashList, http.MethodDelete: s.handleTrashPurge})
@@ -170,6 +173,10 @@ func (s *Server) handleList(w http.ResponseWriter, r *http.Request, p service.Pr
 	if err != nil {
 		return err
 	}
+	placeholders, err := boolParam(q.Get("include_placeholders"), "include_placeholders")
+	if err != nil {
+		return err
+	}
 	var kind api.ObjectKind
 	if raw := q.Get("kind"); raw != "" {
 		if kind, err = api.ParseObjectKind(raw); err != nil {
@@ -182,7 +189,7 @@ func (s *Server) handleList(w http.ResponseWriter, r *http.Request, p service.Pr
 	}
 	listing, err := s.svc.List(r.Context(), p, service.ListParams{
 		Prefix: q.Get("prefix"), Recursive: recursive, Visibilities: vis, Kind: kind, Broken: broken,
-		Target: q.Get("target"), Tags: tags, Limit: limit, Cursor: q.Get("cursor"),
+		Target: q.Get("target"), Tags: tags, IncludePlaceholders: placeholders, Limit: limit, Cursor: q.Get("cursor"),
 	})
 	if err != nil {
 		return err
@@ -437,8 +444,12 @@ func (s *Server) handleTrashList(w http.ResponseWriter, r *http.Request, p servi
 	if err != nil {
 		return requestError(service.ErrInvalidRequest, err.Error())
 	}
+	placeholders, err := boolParam(q.Get("include_placeholders"), "include_placeholders")
+	if err != nil {
+		return err
+	}
 	list, err := s.svc.ListTrash(r.Context(), p, service.TrashParams{
-		Prefix: q.Get("prefix"), Path: q.Get("path"), Tags: tags, Limit: limit, Cursor: q.Get("cursor"),
+		Prefix: q.Get("prefix"), Path: q.Get("path"), Tags: tags, IncludePlaceholders: placeholders, Limit: limit, Cursor: q.Get("cursor"),
 	})
 	if err != nil {
 		return err

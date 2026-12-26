@@ -19,6 +19,8 @@ var (
 	ErrConflict         = errors.New("conflict")
 	ErrAlreadyExists    = errors.New("already exists")
 	ErrPathConflict     = errors.New("path conflict")
+	// ErrNotEmpty refuses to remove a directory that holds something.
+	ErrNotEmpty = errors.New("directory not empty")
 	// ErrIsSymlink rejects writing content to the path of a symlink.
 	ErrIsSymlink           = errors.New("is a symlink")
 	ErrPreconditionFailed  = errors.New("precondition failed")

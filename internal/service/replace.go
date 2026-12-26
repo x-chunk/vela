@@ -100,6 +100,9 @@ func (s *Service) moveOnce(ctx context.Context, p Principal, req api.MoveRequest
 		if err := checkConflicts(ctx, w, to, map[string]bool{from: true}); err != nil {
 			return err
 		}
+		if err := s.vacate(ctx, w, to, now); err != nil {
+			return err
+		}
 		src.Path = to
 		src.UpdatedAt = now
 		src.Revision++

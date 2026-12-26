@@ -32,6 +32,9 @@ func openV011(t *testing.T) *Store {
 		`UPDATE counters SET value = 1 WHERE name = 'trash'`,
 		`INSERT INTO signing_keys (id, secret, created_at) VALUES ('s1', x'00', 1)`,
 		`INSERT INTO links (id, object_id, signing_key_id, filename, created_at, expires_at) VALUES ('k1', 'o1', 's1', 'a.pdf', 1, 2)`,
+		// A user's own file under the name that directories use since then.
+		`INSERT INTO objects (id, path, kind, blob_id, size, sha256, content_type, visibility, created_at, updated_at)
+		 VALUES ('o3', 'docs/.velakeep', 'file', 'b4', 0, 'cc', 'text/plain', 'public', 1000, 1000)`,
 		`INSERT INTO blob_gc (blob_id, not_before) VALUES ('b3', 9)`,
 	} {
 		if _, err := s.w.ExecContext(ctx, q); err != nil {
@@ -77,8 +80,14 @@ func TestMigrateFromV011(t *testing.T) {
 		t.Errorf("modified_at = %s, %s, %s", o.ModifiedAt, e.Object.ModifiedAt, link.ModifiedAt)
 	}
 	refs, err := s.BlobRefs(ctx)
-	if err != nil || len(refs) != 2 {
+	if err != nil || len(refs) != 3 {
 		t.Errorf("blob references = %+v, %v", refs, err)
+	}
+	if keep, err := s.ObjectByPath(ctx, "docs/.velakeep"); err != nil || keep.Placeholder {
+		t.Errorf("user file .velakeep = %+v, %v", keep, err)
+	}
+	if n, err := s.CountObjects(ctx); err != nil || n != 4 {
+		t.Errorf("objects = %d, %v", n, err)
 	}
 	// Files that existed before the upgrade start with an empty history and
 	// can get one.

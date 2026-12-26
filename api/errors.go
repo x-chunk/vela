@@ -24,6 +24,8 @@ const (
 	CodeConflict         ErrorCode = "conflict"
 	CodeAlreadyExists    ErrorCode = "already_exists"
 	CodePathConflict     ErrorCode = "path_conflict"
+	// CodeDirNotEmpty refuses to remove a directory that holds something.
+	CodeDirNotEmpty ErrorCode = "directory_not_empty"
 	// CodeIsSymlink rejects writing content to a path that holds a symlink;
 	// content is never written through a symlink into its target.
 	CodeIsSymlink           ErrorCode = "is_symlink"
@@ -60,7 +62,7 @@ func (c ErrorCode) Status() int {
 		return http.StatusNotFound
 	case CodeMethodNotAllowed:
 		return http.StatusMethodNotAllowed
-	case CodeConflict, CodeAlreadyExists, CodePathConflict, CodeIsSymlink:
+	case CodeConflict, CodeAlreadyExists, CodePathConflict, CodeIsSymlink, CodeDirNotEmpty:
 		return http.StatusConflict
 	case CodePreconditionFailed:
 		return http.StatusPreconditionFailed
