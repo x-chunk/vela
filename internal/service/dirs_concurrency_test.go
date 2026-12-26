@@ -96,7 +96,9 @@ func TestPublicIndexDuringHiddenMove(t *testing.T) {
 					t.Fatal(err)
 				}
 				handler := server.New(e.svc, theme, nil, server.Options{Clock: e.clock, SiteTitle: "Test"}).Handler()
-				ctx, cancel := context.WithTimeout(e.ctx, 10*time.Second)
+				// Only a guard against hanging: under the race detector and
+				// next to other packages the move alone can take many seconds.
+				ctx, cancel := context.WithTimeout(e.ctx, 2*time.Minute)
 				defer cancel()
 				url := "/"
 				if format == "json" {
