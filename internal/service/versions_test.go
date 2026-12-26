@@ -2,6 +2,9 @@ package service_test
 
 import (
 	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -38,16 +41,47 @@ func (e *env) versionContent(id string) string {
 	return e.read(c)
 }
 
-// sweep runs everything that may delete content: a janitor pass far in the
-// future of every orphan's age, and the collector after the grace period.
-// The versions' own retention is longer than the time that passes.
+// sweep runs everything that may delete content: a janitor pass to which every
+// blob is old enough to be an orphan, and the collector after the grace
+// period. The versions' own retention is longer than the time that passes.
 func (e *env) sweep() {
 	e.t.Helper()
+	// Files carry the real time, which is ahead of the fake clock; the
+	// orphan search would skip them as too young.
+	old := e.clock.Now().Add(-24 * time.Hour)
+	err := filepath.WalkDir(filepath.Join(e.dataDir, "blobs"), func(p string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		return os.Chtimes(p, old, old)
+	})
+	if err != nil {
+		e.t.Fatal(err)
+	}
 	e.clock.Advance(3 * time.Hour)
 	if r, err := e.svc.RunJanitor(e.ctx); err != nil || r.Err() != nil {
 		e.t.Fatal(err, r.Err())
 	}
 	e.collectAfterGrace()
+}
+
+// TestSweepFindsOrphans keeps sweep honest: it does delete a blob without an
+// owner, so the tests that rely on it prove something.
+func TestSweepFindsOrphans(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	e.put("doc.txt", "one", api.Public)
+	c, err := e.svc.Download(e.ctx, e.admin, "doc.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.storage.DB.Update(e.ctx, func(tx *store.Tx) error { return tx.DeleteObject(e.ctx, c.Object.ID) }); err != nil {
+		t.Fatal(err)
+	}
+	e.sweep()
+	if n := e.countFiles("blobs"); n != 0 {
+		t.Fatalf("the orphan survived: %d blobs", n)
+	}
 }
 
 func TestOverwriteKeepsVersions(t *testing.T) {
