@@ -44,6 +44,8 @@ func testOptions(adjust func(*service.Options)) service.Options {
 		LinkMaxTTL:        30 * api.Day,
 		LinkRetention:     7 * api.Day,
 		TrashRetention:    14 * api.Day,
+		VersionLimit:      50,
+		VersionRetention:  14 * api.Day,
 		DefaultVisibility: api.Unlisted,
 	}
 	if adjust != nil {

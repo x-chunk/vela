@@ -11,6 +11,9 @@ import (
 // disk before it is deleted.
 const DefaultBlobGrace = 15 * time.Minute
 
+// Content that is replaced normally becomes a version of its file
+// (versions.go); this file is about blobs that lose their last owner.
+//
 // Blob deletion is deferred, for two reasons.
 //
 // Durability: the database runs with synchronous=NORMAL, so a committed

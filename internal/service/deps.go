@@ -30,6 +30,11 @@ type Reader interface {
 	ListTrash(ctx context.Context, q domain.TrashQuery) ([]domain.TrashEntry, error)
 	TrashDeletedBefore(ctx context.Context, cutoff time.Time, within string, limit int) ([]domain.TrashEntry, error)
 
+	VersionByID(ctx context.Context, id string) (domain.Version, error)
+	ListVersions(ctx context.Context, objectID string, beforeSeq int64, limit int) ([]domain.Version, error)
+	ExcessVersions(ctx context.Context, objectID string, keep int) ([]domain.Version, error)
+	VersionsReplacedBefore(ctx context.Context, cutoff time.Time, limit int) ([]domain.Version, error)
+
 	LinkByID(ctx context.Context, id string) (domain.LinkRecord, error)
 	ListLinks(ctx context.Context, q domain.LinkQuery) ([]domain.LinkRecord, error)
 	ActiveSigningKey(ctx context.Context) (domain.SigningKey, error)
@@ -57,6 +62,9 @@ type Writer interface {
 
 	InsertTrash(ctx context.Context, e domain.TrashEntry) error
 	DeleteTrash(ctx context.Context, id string) error
+
+	InsertVersion(ctx context.Context, v domain.Version) error
+	DeleteVersion(ctx context.Context, id string) error
 
 	InsertLink(ctx context.Context, l domain.Link) error
 	RevokeLink(ctx context.Context, id string, at time.Time) error

@@ -110,6 +110,8 @@ func NewServer(t testing.TB, opts ...Option) *Server {
 		LinkMaxTTL:        30 * api.Day,
 		LinkRetention:     7 * api.Day,
 		TrashRetention:    14 * api.Day,
+		VersionLimit:      50,
+		VersionRetention:  14 * api.Day,
 		DefaultVisibility: api.Unlisted,
 	}
 	if cfg.svcOpts != nil {

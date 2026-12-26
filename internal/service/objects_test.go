@@ -80,7 +80,8 @@ func TestFileDirectoryConflicts(t *testing.T) {
 
 func TestUploadOverwriteKeepsIdentityAndMetadata(t *testing.T) {
 	t.Parallel()
-	e := newEnv(t)
+	// Without a history, replaced content goes straight to the collector.
+	e := newEnvWith(t, func(o *service.Options) { o.VersionLimit = api.VersionsOff })
 	first, created, err := e.svc.Upload(e.ctx, e.admin, service.UploadInput{
 		Path: "doc.txt", Body: strings.NewReader("v1"), Visibility: ptr(api.Public),
 		Title: ptr("Title"), Tags: &[]string{"keep"}, Disposition: ptr(api.Attachment),

@@ -52,9 +52,12 @@ func TestEditTextKeepsIdentityAndMetadata(t *testing.T) {
 	if err != nil || e.read(c) != "# Todo\n- [x] deploy\n" {
 		t.Fatalf("content after edit = %q, %v", e.read(c), err)
 	}
-	// The replaced content is collected like any overwritten blob.
-	if n := e.collectAfterGrace(); n != 1 {
-		t.Errorf("collected %d blobs; want the old one", n)
+	// The replaced content becomes a version, like any overwritten content.
+	if l, err := e.svc.ListVersions(e.ctx, e.admin, service.VersionParams{Path: o.Path}); err != nil || len(l.Versions) != 1 || l.Versions[0].SHA256 != orig.SHA256 {
+		t.Errorf("versions after the edit = %+v, %v", l, err)
+	}
+	if n := e.collectAfterGrace(); n != 0 {
+		t.Errorf("collected %d blobs of a kept version", n)
 	}
 }
 

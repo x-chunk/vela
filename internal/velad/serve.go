@@ -77,6 +77,8 @@ func serve(ctx context.Context, cfg *config.Config, env Env) error {
 		LinkMaxTTL:           cfg.LinkMaxTTL,
 		LinkRetention:        cfg.LinkRetention,
 		TrashRetention:       cfg.TrashRetention,
+		VersionLimit:         cfg.VersionLimit,
+		VersionRetention:     cfg.VersionRetention,
 		DefaultVisibility:    cfg.DefaultVisibility,
 		WebSessionIdle:       cfg.WebSessionIdle,
 		WebSessionMax:        cfg.WebSessionMax,

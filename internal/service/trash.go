@@ -94,13 +94,7 @@ func (s *Service) Delete(ctx context.Context, p Principal, dp DeleteParams) (api
 				if err := w.DeleteObject(ctx, o.ID); err != nil {
 					return err
 				}
-				if _, err := w.DeleteLinksByObject(ctx, o.ID); err != nil {
-					return err
-				}
-				if o.IsSymlink() {
-					continue // no blob of its own
-				}
-				if err := s.queueBlob(ctx, w, o.BlobID, now); err != nil {
+				if err := s.purgeFile(ctx, w, o, now); err != nil {
 					return err
 				}
 				continue
@@ -160,14 +154,8 @@ func (s *Service) ListTrash(ctx context.Context, p Principal, tp TrashParams) (a
 	if limit < 1 || limit > MaxListLimit {
 		return api.TrashList{}, invalidf("limit must be between 1 and %d", MaxListLimit)
 	}
-	cursor, err := decodeCursor(tp.Cursor)
-	if err != nil {
+	if q.BeforeSeq, err = decodeSeqCursor(tp.Cursor); err != nil {
 		return api.TrashList{}, err
-	}
-	if cursor != "" {
-		if q.BeforeSeq, err = strconv.ParseInt(cursor, 10, 64); err != nil || q.BeforeSeq <= 0 {
-			return api.TrashList{}, invalidf("invalid cursor")
-		}
 	}
 	q.Limit = limit + 1
 	entries, err := s.store.ListTrash(ctx, q)
@@ -275,18 +263,12 @@ func (s *Service) PurgeTrashEntry(ctx context.Context, p Principal, id string) e
 	})
 }
 
-// purgeEntry removes a trash entry and its links and queues its blob.
+// purgeEntry removes a trash entry and everything that belongs to its file.
 func (s *Service) purgeEntry(ctx context.Context, w Writer, e domain.TrashEntry, now time.Time) error {
 	if err := w.DeleteTrash(ctx, e.ID); err != nil {
 		return err
 	}
-	if _, err := w.DeleteLinksByObject(ctx, e.Object.ID); err != nil {
-		return err
-	}
-	if e.Object.IsSymlink() {
-		return nil // no blob of its own
-	}
-	return s.queueBlob(ctx, w, e.Object.BlobID, now)
+	return s.purgeFile(ctx, w, e.Object, now)
 }
 
 // PurgeTrash permanently deletes trash entries older than olderThan, or all

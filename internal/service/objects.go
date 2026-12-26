@@ -26,8 +26,11 @@ func (s *Service) Info(p Principal) api.Info {
 			MaxCreateBytes: s.opts.MaxCreate,
 			LinkDefaultTTL: api.FormatDuration(s.opts.LinkDefaultTTL),
 			LinkMaxTTL:     api.FormatDuration(s.opts.LinkMaxTTL),
+
+			MaxVersions:      s.opts.VersionLimit,
+			VersionRetention: api.FormatDuration(s.opts.VersionRetention),
 		},
-		Features: api.Features{Symlinks: true, SymlinkTreeSkip: true, TextEdits: true},
+		Features: api.Features{Symlinks: true, SymlinkTreeSkip: true, TextEdits: true, Versions: true},
 	}
 }
 
@@ -466,18 +469,15 @@ func (s *Service) Upload(ctx context.Context, p Principal, in UploadInput) (api.
 			return w.InsertObject(ctx, result)
 		}
 		o := *existing
-		// The old content is deleted later, not now: see gc.go.
-		if err := s.queueBlob(ctx, w, o.BlobID, now); err != nil {
+		contentType := m.contentType
+		if contentType == "" {
+			contentType = mimetype.Detect(path, b.sniff)
+		}
+		c := newContent{blobID: b.id, size: b.size, sha256: b.sha256, contentType: contentType}
+		if err := s.replaceContent(ctx, w, &o, c, p.KeyID, now, false); err != nil {
 			return err
 		}
-		o.BlobID, o.Size, o.SHA256 = b.id, b.size, b.sha256
 		m.apply(&o)
-		o.ContentType = m.contentType
-		if o.ContentType == "" {
-			o.ContentType = mimetype.Detect(path, b.sniff)
-		}
-		o.UpdatedAt = now
-		o.Revision++
 		result = o
 		return w.UpdateObject(ctx, o)
 	})

@@ -79,6 +79,7 @@ func (s *Service) RunJanitor(ctx context.Context) (JanitorReport, error) {
 		{"expired_links", s.janitorLinks},
 		{"expired_objects", s.janitorExpiredObjects},
 		{"trash", s.janitorTrash},
+		{"versions", s.janitorVersions},
 		{"signing_keys", s.janitorSigningKeys},
 		{"web_sessions", s.janitorWebSessions},
 		{"tmp_files", s.janitorTmp},
@@ -194,8 +195,8 @@ func (s *Service) janitorTmp(_ context.Context, now time.Time) (int, error) {
 	return s.blobs.CleanTmp(now.Add(-staleAge))
 }
 
-// janitorOrphans finds blobs that no object or trash entry references: the
-// leftovers of a crash between writing a blob and committing its row, or of
+// janitorOrphans finds blobs that no object, trash entry or version
+// references: the leftovers of a crash between writing a blob and committing its row, or of
 // a failed delete. Young blobs are skipped because they may belong to an
 // upload whose transaction has not committed yet. Orphans are not deleted
 // here but queued for the collector, so they get the same durability barrier

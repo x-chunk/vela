@@ -101,13 +101,10 @@ func (s *Service) editOnce(ctx context.Context, p Principal, path string, req ap
 			current = cur.Revision
 			return errEditStale
 		}
-		// The old content is deleted later, not now: see gc.go.
-		if err := s.queueBlob(ctx, w, cur.BlobID, now); err != nil {
+		c := newContent{blobID: b.id, size: b.size, sha256: b.sha256, contentType: cur.ContentType}
+		if err := s.replaceContent(ctx, w, &cur, c, p.KeyID, now, false); err != nil {
 			return err
 		}
-		cur.BlobID, cur.Size, cur.SHA256 = b.id, b.size, b.sha256
-		cur.UpdatedAt = now
-		cur.Revision++
 		result = cur
 		return w.UpdateObject(ctx, cur)
 	})

@@ -10,6 +10,7 @@ import (
 	"io"
 	"log/slog"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -24,15 +25,21 @@ import (
 // Options are the tunables of the service, normally taken from the server
 // configuration.
 type Options struct {
-	RootIndex         api.IndexMode
-	PublicURL         string
-	ServerVersion     string
-	MaxUpload         int64
-	MaxCreate         int64
-	LinkDefaultTTL    time.Duration
-	LinkMaxTTL        time.Duration
-	LinkRetention     time.Duration
-	TrashRetention    time.Duration
+	RootIndex      api.IndexMode
+	PublicURL      string
+	ServerVersion  string
+	MaxUpload      int64
+	MaxCreate      int64
+	LinkDefaultTTL time.Duration
+	LinkMaxTTL     time.Duration
+	LinkRetention  time.Duration
+	TrashRetention time.Duration
+	// VersionLimit is how many previous versions a file keeps, or
+	// api.VersionsOff (the zero value) or api.VersionsUnlimited.
+	VersionLimit int
+	// VersionRetention is how long a version is kept after it was replaced
+	// (default DefaultVersionRetention).
+	VersionRetention  time.Duration
 	DefaultVisibility api.Visibility
 	// BlobGrace delays the physical deletion of replaced or purged content
 	// (default DefaultBlobGrace); see gc.go.
@@ -97,6 +104,12 @@ func New(d Deps, o Options) (*Service, error) {
 	}
 	if o.RootIndex != api.IndexOn && o.RootIndex != api.IndexOff {
 		return nil, errors.New("service: root index must be on or off")
+	}
+	if o.VersionLimit < api.VersionsUnlimited {
+		return nil, fmt.Errorf("service: invalid version limit %d", o.VersionLimit)
+	}
+	if o.VersionRetention <= 0 {
+		o.VersionRetention = DefaultVersionRetention
 	}
 	o.PublicURL = strings.TrimSuffix(o.PublicURL, "/")
 	if o.BlobGrace <= 0 {
@@ -439,6 +452,20 @@ func decodeCursor(c string) (string, error) {
 		return "", invalidf("invalid cursor")
 	}
 	return string(b), nil
+}
+
+// decodeSeqCursor decodes the cursor of a listing ordered by sequence
+// number; 0 means from the start.
+func decodeSeqCursor(c string) (int64, error) {
+	raw, err := decodeCursor(c)
+	if err != nil || raw == "" {
+		return 0, err
+	}
+	seq, err := strconv.ParseInt(raw, 10, 64)
+	if err != nil || seq <= 0 {
+		return 0, invalidf("invalid cursor")
+	}
+	return seq, nil
 }
 
 // touchThrottle limits last_used_at updates to one per key per minute, so
