@@ -72,6 +72,10 @@ func TestMigrateFromV011(t *testing.T) {
 	if _, err := s.LinkByID(ctx, "k1"); err != nil {
 		t.Errorf("signed link lost: %v", err)
 	}
+	// The best estimate of when old content changed is updated_at.
+	if o.ModifiedAt.UnixMilli() != 2345 || e.Object.ModifiedAt.UnixMilli() != 2222 || link.ModifiedAt.UnixMilli() != 2345 {
+		t.Errorf("modified_at = %s, %s, %s", o.ModifiedAt, e.Object.ModifiedAt, link.ModifiedAt)
+	}
 	refs, err := s.BlobRefs(ctx)
 	if err != nil || len(refs) != 2 {
 		t.Errorf("blob references = %+v, %v", refs, err)

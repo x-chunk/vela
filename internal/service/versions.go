@@ -29,6 +29,7 @@ type newContent struct {
 	size        int64
 	sha256      string
 	contentType string
+	modifiedAt  time.Time
 }
 
 // replaceContent gives o new content inside a transaction: it updates the
@@ -48,7 +49,7 @@ func (s *Service) replaceContent(ctx context.Context, w Writer, o *domain.Object
 	default:
 		err := w.InsertVersion(ctx, domain.Version{
 			ID: s.ids.New(), ObjectID: o.ID, BlobID: o.BlobID, Size: o.Size, SHA256: o.SHA256,
-			ContentType: o.ContentType, ReplacedAt: now, ReplacedBy: by,
+			ContentType: o.ContentType, ModifiedAt: o.ModifiedAt, ReplacedAt: now, ReplacedBy: by,
 		})
 		if err != nil {
 			return err
@@ -64,6 +65,7 @@ func (s *Service) replaceContent(ctx context.Context, w Writer, o *domain.Object
 		}
 	}
 	o.BlobID, o.Size, o.SHA256, o.ContentType = c.blobID, c.size, c.sha256, c.contentType
+	o.ModifiedAt = c.modifiedAt
 	o.UpdatedAt = now
 	o.Revision++
 	return nil
@@ -109,6 +111,7 @@ func (s *Service) versionDTO(v domain.Version, path string) api.Version {
 		Size:        v.Size,
 		SHA256:      v.SHA256,
 		ContentType: v.ContentType,
+		ModifiedAt:  v.ModifiedAt.UTC(),
 		ReplacedAt:  v.ReplacedAt.UTC().Truncate(time.Second),
 		PurgeAt:     v.ReplacedAt.Add(s.opts.VersionRetention).UTC().Truncate(time.Second),
 	}
@@ -208,7 +211,7 @@ func (s *Service) DownloadVersion(ctx context.Context, p Principal, id string) (
 	if err != nil {
 		return Content{}, err
 	}
-	o.BlobID, o.Size, o.SHA256, o.ContentType = v.BlobID, v.Size, v.SHA256, v.ContentType
+	o.BlobID, o.Size, o.SHA256, o.ContentType, o.ModifiedAt = v.BlobID, v.Size, v.SHA256, v.ContentType, v.ModifiedAt
 	return s.content(o), nil
 }
 
@@ -237,7 +240,7 @@ func (s *Service) RestoreVersion(ctx context.Context, p Principal, id string, if
 		if err := w.DeleteVersion(ctx, v.ID); err != nil {
 			return err
 		}
-		c := newContent{blobID: v.BlobID, size: v.Size, sha256: v.SHA256, contentType: v.ContentType}
+		c := newContent{blobID: v.BlobID, size: v.Size, sha256: v.SHA256, contentType: v.ContentType, modifiedAt: v.ModifiedAt}
 		if err := s.replaceContent(ctx, w, &o, c, p.KeyID, now, true); err != nil {
 			return err
 		}

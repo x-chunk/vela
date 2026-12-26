@@ -141,7 +141,7 @@ func (s *Service) replaceFile(ctx context.Context, w Writer, p Principal, src do
 	if mimetype.NeedsContent(dst.Path) && (typ.srcBlob != src.BlobID || typ.dstBlob != dst.BlobID) {
 		return "", 0, errReplaceStale
 	}
-	c := newContent{blobID: src.BlobID, size: src.Size, sha256: src.SHA256, contentType: dst.ContentType}
+	c := newContent{blobID: src.BlobID, size: src.Size, sha256: src.SHA256, contentType: dst.ContentType, modifiedAt: src.ModifiedAt}
 	if typ.contentType != "" && dst.ContentType == typ.detected {
 		c.contentType = typ.contentType
 	}
@@ -195,7 +195,7 @@ func (s *Service) consumeFile(ctx context.Context, w Writer, p Principal, o doma
 	if err := w.DeleteVersion(ctx, newest.ID); err != nil {
 		return "", err
 	}
-	o.BlobID, o.Size, o.SHA256, o.ContentType = newest.BlobID, newest.Size, newest.SHA256, newest.ContentType
+	o.BlobID, o.Size, o.SHA256, o.ContentType, o.ModifiedAt = newest.BlobID, newest.Size, newest.SHA256, newest.ContentType, newest.ModifiedAt
 	return s.trashObject(ctx, w, o, p.KeyID, now)
 }
 

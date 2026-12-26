@@ -185,6 +185,7 @@ func (s *Service) objectDTO(o domain.Object, prefix string, now time.Time) api.O
 		Tags:                o.Tags,
 		CreatedAt:           o.CreatedAt.UTC().Truncate(time.Second),
 		UpdatedAt:           o.UpdatedAt.UTC().Truncate(time.Second),
+		ModifiedAt:          o.ModifiedAt.UTC(),
 		Expired:             o.ExpiredAt(now),
 		Revision:            o.Revision,
 	}
@@ -202,6 +203,7 @@ func (s *Service) objectDTO(o domain.Object, prefix string, now time.Time) api.O
 		if dto.Target.State != api.TargetOK {
 			// Content fields describe the target, which this key cannot see.
 			dto.Size, dto.SHA256, dto.ContentType = 0, "", ""
+			dto.ModifiedAt = o.UpdatedAt.UTC()
 		}
 	}
 	if dto.EffectiveVisibility != api.Private {

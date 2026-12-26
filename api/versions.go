@@ -14,6 +14,8 @@ type Version struct {
 	Size        int64  `json:"size"`
 	SHA256      string `json:"sha256"`
 	ContentType string `json:"content_type"`
+	// ModifiedAt is the modification time that belongs to this content.
+	ModifiedAt time.Time `json:"modified_at"`
 	// ReplacedAt is when newer content took this version's place.
 	ReplacedAt time.Time `json:"replaced_at"`
 	// PurgeAt is when the version is deleted automatically. A file with

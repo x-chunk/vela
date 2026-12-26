@@ -28,7 +28,13 @@ type Object struct {
 	Tags        []string       `json:"tags"`
 	CreatedAt   time.Time      `json:"created_at"`
 	UpdatedAt   time.Time      `json:"updated_at"`
-	ExpiresAt   *time.Time     `json:"expires_at"`
+	// ModifiedAt is when the content changed, as told by the client that
+	// wrote it, with millisecond precision; without that, it is the time of
+	// the upload. Unlike UpdatedAt it does not change with the metadata or
+	// the path. For a symlink it is the target's. Servers without
+	// features.modified_at do not send it, which decodes as the zero time.
+	ModifiedAt time.Time  `json:"modified_at"`
+	ExpiresAt  *time.Time `json:"expires_at"`
 	// Expired is true when ExpiresAt has passed but the janitor has not moved
 	// the object to the trash yet. Expired objects are hidden from the public
 	// side and from signed links but stay downloadable through the API.
@@ -68,6 +74,8 @@ type CreateObjectRequest struct {
 	Tags        []string    `json:"tags,omitempty"`
 	Disposition Disposition `json:"disposition,omitempty"`
 	ExpiresAt   *time.Time  `json:"expires_at,omitempty"`
+	// ModifiedAt needs features.modified_at; older servers reject it.
+	ModifiedAt *time.Time `json:"modified_at,omitempty"`
 }
 
 // MoveRequest is the body of POST /api/v1/move. With Recursive set, From and
@@ -228,6 +236,9 @@ type Features struct {
 	// MoveReplace announces replace, from_revision and to_revision in
 	// POST /api/v1/move (docs/SPEC-replace.md).
 	MoveReplace bool `json:"move_replace"`
+	// ModifiedAt announces modified_at on objects, uploads and patches
+	// (docs/SPEC-modified-at.md).
+	ModifiedAt bool `json:"modified_at"`
 }
 
 // Health is the response of GET /healthz.

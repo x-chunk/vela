@@ -26,7 +26,7 @@ func insertVersions(t *testing.T, s *Store, vs ...domain.Version) {
 }
 
 func newVersion(o domain.Object, at time.Time) domain.Version {
-	return domain.Version{ID: gen.New(), ObjectID: o.ID, BlobID: gen.New(), Size: 7, SHA256: "ab", ContentType: "text/plain", ReplacedAt: at, ReplacedBy: "k1"}
+	return domain.Version{ID: gen.New(), ObjectID: o.ID, BlobID: gen.New(), Size: 7, SHA256: "ab", ContentType: "text/plain", ModifiedAt: t0.Add(-time.Hour), ReplacedAt: at, ReplacedBy: "k1"}
 }
 
 func versionIDs(vs []domain.Version) []string {
@@ -53,7 +53,7 @@ func TestVersions(t *testing.T) {
 	if err != nil || len(all) != 3 || all[0].ID != v3.ID || all[2].ID != v1.ID {
 		t.Fatalf("list = %v, %v", versionIDs(all), err)
 	}
-	if got := all[2]; got.BlobID != v1.BlobID || got.Size != 7 || got.SHA256 != "ab" || !got.ReplacedAt.Equal(t0) || got.ReplacedBy != "k1" {
+	if got := all[2]; got.BlobID != v1.BlobID || got.Size != 7 || got.SHA256 != "ab" || !got.ReplacedAt.Equal(t0) || !got.ModifiedAt.Equal(t0.Add(-time.Hour)) || got.ReplacedBy != "k1" {
 		t.Errorf("round trip = %+v", got)
 	}
 	page, err := s.ListVersions(ctx, a.ID, all[0].Seq, 1)

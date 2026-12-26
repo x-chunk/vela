@@ -30,7 +30,7 @@ func (s *Service) Info(p Principal) api.Info {
 			MaxVersions:      s.opts.VersionLimit,
 			VersionRetention: api.FormatDuration(s.opts.VersionRetention),
 		},
-		Features: api.Features{Symlinks: true, SymlinkTreeSkip: true, TextEdits: true, Versions: true, MoveReplace: true},
+		Features: api.Features{Symlinks: true, SymlinkTreeSkip: true, TextEdits: true, Versions: true, MoveReplace: true, ModifiedAt: true},
 	}
 }
 
@@ -197,6 +197,8 @@ type metaInput struct {
 	contentType string
 	exactType   bool
 	expires     api.Optional[time.Time]
+	// modified is when the content changed for the client; nil means now.
+	modified *time.Time
 }
 
 // validate normalizes the input and checks every limit before any byte of
@@ -241,7 +243,22 @@ func (s *Service) validateMeta(m *metaInput) error {
 		}
 		m.expires.Value = t
 	}
+	if m.modified != nil {
+		t, err := api.NormalizeModifiedAt(*m.modified)
+		if err != nil {
+			return invalidf("%v", err)
+		}
+		m.modified = &t
+	}
 	return nil
+}
+
+// modifiedAt is the modification time of content stored at now.
+func (m *metaInput) modifiedAt(now time.Time) time.Time {
+	if m.modified != nil {
+		return *m.modified
+	}
+	return now
 }
 
 // apply copies the specified fields onto o.
@@ -285,6 +302,7 @@ func (s *Service) newObjectFrom(path string, b blobInfo, m *metaInput, now time.
 		Tags:        []string{},
 		CreatedAt:   now,
 		UpdatedAt:   now,
+		ModifiedAt:  m.modifiedAt(now),
 		Revision:    1,
 	}
 	m.apply(&o)
@@ -350,6 +368,7 @@ func (s *Service) Create(ctx context.Context, p Principal, req api.CreateObjectR
 	if req.ExpiresAt != nil {
 		m.expires = api.Some(*req.ExpiresAt)
 	}
+	m.modified = req.ModifiedAt
 	if err := s.validateMeta(&m); err != nil {
 		return api.Object{}, err
 	}
@@ -405,6 +424,8 @@ type UploadInput struct {
 	Disposition   *api.Disposition
 	// ExpiresAt: absent leaves the expiry unchanged, Null clears it.
 	ExpiresAt api.Optional[time.Time]
+	// ModifiedAt is when the content changed for the client; nil means now.
+	ModifiedAt *time.Time
 	// SHA256 is the expected lower-case hex digest, or "".
 	SHA256 string
 	// IfNoneMatch ("*") only allows creating a new object.
@@ -439,6 +460,7 @@ func (s *Service) Upload(ctx context.Context, p Principal, in UploadInput) (api.
 		disposition: in.Disposition,
 		contentType: in.ContentType,
 		expires:     in.ExpiresAt,
+		modified:    in.ModifiedAt,
 	}
 	if err := s.validateMeta(&m); err != nil {
 		return api.Object{}, false, err
@@ -473,7 +495,7 @@ func (s *Service) Upload(ctx context.Context, p Principal, in UploadInput) (api.
 		if contentType == "" {
 			contentType = mimetype.Detect(path, b.sniff)
 		}
-		c := newContent{blobID: b.id, size: b.size, sha256: b.sha256, contentType: contentType}
+		c := newContent{blobID: b.id, size: b.size, sha256: b.sha256, contentType: contentType, modifiedAt: m.modifiedAt(now)}
 		if err := s.replaceContent(ctx, w, &o, c, p.KeyID, now, false); err != nil {
 			return err
 		}
@@ -551,6 +573,9 @@ func (s *Service) Patch(ctx context.Context, p Principal, rawPath string, patch 
 	if patch.ContentType.HasValue() {
 		m.contentType, m.exactType = patch.ContentType.Value, true
 	}
+	if patch.ModifiedAt.HasValue() {
+		m.modified = &patch.ModifiedAt.Value
+	}
 	if err := s.validateMeta(&m); err != nil {
 		return api.Object{}, err
 	}
@@ -576,6 +601,9 @@ func (s *Service) Patch(ctx context.Context, p Principal, rawPath string, patch 
 		}
 		if o.IsSymlink() && patch.ContentType.Set {
 			return domain.Object{}, invalidf("the content type of a symlink follows its target: %s", path)
+		}
+		if o.IsSymlink() && patch.ModifiedAt.Set {
+			return domain.Object{}, invalidf("the modification time of a symlink follows its target: %s", path)
 		}
 		return o, nil
 	}
@@ -633,6 +661,9 @@ func (s *Service) Patch(ctx context.Context, p Principal, rawPath string, patch 
 				o.ContentType = m.contentType
 			case patch.ContentType.Null:
 				o.ContentType = mimetype.Detect(o.Path, sniff)
+			}
+			if patch.ModifiedAt.Set {
+				o.ModifiedAt = m.modifiedAt(now)
 			}
 			o.UpdatedAt = now
 			o.Revision++

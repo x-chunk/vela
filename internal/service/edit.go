@@ -101,7 +101,7 @@ func (s *Service) editOnce(ctx context.Context, p Principal, path string, req ap
 			current = cur.Revision
 			return errEditStale
 		}
-		c := newContent{blobID: b.id, size: b.size, sha256: b.sha256, contentType: cur.ContentType}
+		c := newContent{blobID: b.id, size: b.size, sha256: b.sha256, contentType: cur.ContentType, modifiedAt: now}
 		if err := s.replaceContent(ctx, w, &cur, c, p.KeyID, now, false); err != nil {
 			return err
 		}

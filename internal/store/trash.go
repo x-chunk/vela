@@ -14,7 +14,7 @@ import (
 // trashExtraCols are the trash-specific columns.
 const (
 	trashObjectCols = `object_id, original_path, kind, target_id, blob_id, size, sha256, content_type, disposition, visibility,
-	title, description, tags, created_at, updated_at, expires_at, revision`
+	title, description, tags, created_at, updated_at, expires_at, revision, modified_at`
 	trashExtraCols = `id, deleted_at, deleted_by_key, seq`
 	trashCols      = trashObjectCols + `, ` + trashExtraCols
 )
@@ -23,6 +23,9 @@ const (
 // objectSelect.
 var trashSelect = `SELECT ` + qualify(trashObjectCols, "x") + `, ` + targetCols + `, ` + qualify(trashExtraCols, "x") +
 	` FROM trash x` + fmt.Sprintf(targetJoin, "x")
+
+// insertTrash inserts the columns of trashCols.
+var insertTrash = `INSERT INTO trash (` + trashCols + `) VALUES (` + marks(strings.Count(trashCols, ",")+1) + `)` // #nosec G202 -- column names and placeholders only
 
 func scanTrash(sc scanner) (domain.TrashEntry, error) {
 	var (
@@ -131,7 +134,7 @@ func (t *Tx) InsertTrash(ctx context.Context, e domain.TrashEntry) error {
 		return fmt.Errorf("number trash entry: %w", err)
 	}
 	args = append(args, e.ID, ms(e.DeletedAt), by, seq)
-	_, err = t.tx.ExecContext(ctx, `INSERT INTO trash (`+trashCols+`) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, args...)
+	_, err = t.tx.ExecContext(ctx, insertTrash, args...)
 	if err != nil {
 		return fmt.Errorf("insert trash entry: %w", mapErr(err))
 	}

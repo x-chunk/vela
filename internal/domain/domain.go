@@ -54,8 +54,11 @@ type Object struct {
 	Tags        []string
 	CreatedAt   time.Time
 	UpdatedAt   time.Time
-	ExpiresAt   *time.Time
-	Revision    int64
+	// ModifiedAt is when the content changed from the client's point of
+	// view. Reads of a symlink fill it from the live target.
+	ModifiedAt time.Time
+	ExpiresAt  *time.Time
+	Revision   int64
 }
 
 // IsSymlink reports whether o is a symlink.
@@ -145,6 +148,7 @@ type Version struct {
 	Size        int64
 	SHA256      string
 	ContentType string
+	ModifiedAt  time.Time
 	ReplacedAt  time.Time
 	// ReplacedBy is the ID of the API key that replaced the content.
 	ReplacedBy string

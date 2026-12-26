@@ -14,19 +14,22 @@ import (
 
 // objectCols are the columns of an objects row, in the order of objectArgs.
 const objectCols = `id, path, kind, target_id, blob_id, size, sha256, content_type, disposition, visibility,
-	title, description, tags, created_at, updated_at, expires_at, revision`
+	title, description, tags, created_at, updated_at, expires_at, revision, modified_at`
 
 // Every read of an object also resolves its symlink target in the same
 // statement: the live target (t) and, failing that, the target's trash entry
 // (tt). One statement gives one consistent snapshot, so a concurrent rename,
 // trash or overwrite of the target cannot be observed half-way.
 const (
-	targetCols = `t.id, t.path, t.blob_id, t.size, t.sha256, t.content_type, t.visibility, t.expires_at, tt.original_path`
+	targetCols = `t.id, t.path, t.blob_id, t.size, t.sha256, t.content_type, t.visibility, t.expires_at, t.modified_at, tt.original_path`
 	targetJoin = ` LEFT JOIN objects t ON t.id = %[1]s.target_id LEFT JOIN trash tt ON tt.object_id = %[1]s.target_id`
 )
 
 // objectSelect selects objects as "o" together with their targets.
 var objectSelect = `SELECT ` + qualify(objectCols, "o") + `, ` + targetCols + ` FROM objects o` + fmt.Sprintf(targetJoin, "o")
+
+// insertObject inserts the columns of objectCols.
+var insertObject = `INSERT INTO objects (` + objectCols + `) VALUES (` + marks(strings.Count(objectCols, ",")+1) + `)` // #nosec G202 -- column names and placeholders only
 
 // SQL expressions over "o" and its target "t". A symlink takes the stricter
 // of its own and its target's visibility, and is private while broken (see
@@ -63,14 +66,15 @@ func scanObject(sc scanner) (domain.Object, error) {
 		target, blobID   sql.NullString
 		disp, vis, tags  string
 		created, updated int64
+		modified         int64
 		expires          sql.NullInt64
 
 		tID, tPath, tBlob, tSHA, tType, tVis, ttPath sql.NullString
-		tSize, tExpires                              sql.NullInt64
+		tSize, tExpires, tModified                   sql.NullInt64
 	)
 	err := sc.Scan(&o.ID, &o.Path, &kind, &target, &blobID, &o.Size, &o.SHA256, &o.ContentType, &disp, &vis,
-		&o.Title, &o.Description, &tags, &created, &updated, &expires, &o.Revision,
-		&tID, &tPath, &tBlob, &tSize, &tSHA, &tType, &tVis, &tExpires, &ttPath)
+		&o.Title, &o.Description, &tags, &created, &updated, &expires, &o.Revision, &modified,
+		&tID, &tPath, &tBlob, &tSize, &tSHA, &tType, &tVis, &tExpires, &tModified, &ttPath)
 	if err != nil {
 		return domain.Object{}, mapErr(err)
 	}
@@ -85,6 +89,7 @@ func scanObject(sc scanner) (domain.Object, error) {
 	}
 	o.CreatedAt = fromMS(created)
 	o.UpdatedAt = fromMS(updated)
+	o.ModifiedAt = fromMS(modified)
 	o.ExpiresAt = fromNullMS(expires)
 	if o.IsSymlink() {
 		t := &domain.Target{ID: o.TargetID, State: domain.ObjectGone}
@@ -93,6 +98,7 @@ func scanObject(sc scanner) (domain.Object, error) {
 			t.State, t.Path, t.BlobID = domain.ObjectLive, tPath.String, tBlob.String
 			t.Visibility, t.ExpiresAt = api.Visibility(tVis.String), fromNullMS(tExpires)
 			o.Size, o.SHA256, o.ContentType = tSize.Int64, tSHA.String, tType.String
+			o.ModifiedAt = fromMS(tModified.Int64)
 		case ttPath.Valid:
 			t.State, t.Path = domain.ObjectTrashed, ttPath.String
 		}
@@ -115,19 +121,22 @@ func objectArgs(o *domain.Object) ([]any, error) {
 		kind = domain.KindFile
 	}
 	var target, blobID sql.NullString
-	size, sum, contentType := o.Size, o.SHA256, o.ContentType
+	size, sum, contentType, modified := o.Size, o.SHA256, o.ContentType, o.ModifiedAt
 	if kind == domain.KindSymlink {
 		// A symlink owns no content; what readers see comes from the target,
 		// so nothing derived from it may be persisted on the symlink row.
 		target = sql.NullString{String: o.TargetID, Valid: true}
-		size, sum, contentType = 0, "", ""
+		size, sum, contentType, modified = 0, "", "", o.UpdatedAt
 	} else {
 		blobID = sql.NullString{String: o.BlobID, Valid: true}
 	}
 	return []any{o.ID, o.Path, string(kind), target, blobID, size, sum, contentType, string(o.Disposition),
 		string(o.Visibility), o.Title, o.Description, string(tagJSON), ms(o.CreatedAt), ms(o.UpdatedAt),
-		nullMS(o.ExpiresAt), o.Revision}, nil
+		nullMS(o.ExpiresAt), o.Revision, ms(modified)}, nil
 }
+
+// marks returns n comma-separated placeholders.
+func marks(n int) string { return strings.TrimSuffix(strings.Repeat("?,", n), ",") }
 
 func (q reads) queryObjects(ctx context.Context, query string, args ...any) ([]domain.Object, error) {
 	rows, err := q.db.QueryContext(ctx, query, args...)
@@ -166,9 +175,8 @@ func (q reads) FirstExisting(ctx context.Context, paths []string) (string, error
 	for i, p := range paths {
 		args[i] = p
 	}
-	marks := strings.TrimSuffix(strings.Repeat("?,", len(paths)), ",")
 	var p string
-	err := q.db.QueryRowContext(ctx, `SELECT path FROM objects WHERE path IN (`+marks+`) ORDER BY path LIMIT 1`, args...).Scan(&p)
+	err := q.db.QueryRowContext(ctx, `SELECT path FROM objects WHERE path IN (`+marks(len(paths))+`) ORDER BY path LIMIT 1`, args...).Scan(&p)
 	if err == sql.ErrNoRows {
 		return "", nil
 	}
@@ -290,8 +298,7 @@ func (q reads) ListObjects(ctx context.Context, lq domain.ListQuery) (domain.Lis
 		filterArgs = append(filterArgs, upper)
 	}
 	if len(lq.Visibilities) > 0 {
-		marks := strings.TrimSuffix(strings.Repeat("?,", len(lq.Visibilities)), ",")
-		where = append(where, effectiveVisibilitySQL+" IN ("+marks+")")
+		where = append(where, effectiveVisibilitySQL+" IN ("+marks(len(lq.Visibilities))+")")
 		for _, v := range lq.Visibilities {
 			filterArgs = append(filterArgs, string(v))
 		}
@@ -416,7 +423,7 @@ func (q reads) CountSymlinksTo(ctx context.Context, targetIDs []string, within s
 			args = append(args, id)
 		}
 		targetIDs = targetIDs[n:]
-		query := `SELECT COUNT(*) FROM objects WHERE target_id IN (` + strings.TrimSuffix(strings.Repeat("?,", n), ",") + `)`
+		query := `SELECT COUNT(*) FROM objects WHERE target_id IN (` + marks(n) + `)`
 		if within != "" {
 			query += ` AND path >= ? AND path < ?`
 			args = append(args, within, prefixUpper(within))
@@ -436,7 +443,7 @@ func (t *Tx) InsertObject(ctx context.Context, o domain.Object) error {
 	if err != nil {
 		return err
 	}
-	_, err = t.tx.ExecContext(ctx, `INSERT INTO objects (`+objectCols+`) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, args...)
+	_, err = t.tx.ExecContext(ctx, insertObject, args...)
 	if err != nil {
 		return fmt.Errorf("insert object: %w", mapErr(err))
 	}
@@ -451,7 +458,7 @@ func (t *Tx) UpdateObject(ctx context.Context, o domain.Object) error {
 	}
 	res, err := t.tx.ExecContext(ctx, `UPDATE objects SET id = ?, path = ?, kind = ?, target_id = ?, blob_id = ?, size = ?, sha256 = ?,
 		content_type = ?, disposition = ?, visibility = ?, title = ?, description = ?, tags = ?,
-		created_at = ?, updated_at = ?, expires_at = ?, revision = ? WHERE id = ?`, append(args, o.ID)...)
+		created_at = ?, updated_at = ?, expires_at = ?, revision = ?, modified_at = ? WHERE id = ?`, append(args, o.ID)...)
 	if err != nil {
 		return fmt.Errorf("update object: %w", mapErr(err))
 	}

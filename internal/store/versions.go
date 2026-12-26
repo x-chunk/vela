@@ -9,19 +9,20 @@ import (
 	"go.xchunk.org/vela/internal/domain"
 )
 
-const versionCols = `id, object_id, blob_id, size, sha256, content_type, replaced_at, replaced_by_key, seq`
+const versionCols = `id, object_id, blob_id, size, sha256, content_type, modified_at, replaced_at, replaced_by_key, seq`
 
 func scanVersion(sc scanner) (domain.Version, error) {
 	var (
 		v          domain.Version
+		modifiedAt int64
 		replacedAt int64
 		replacedBy sql.NullString
 	)
-	err := sc.Scan(&v.ID, &v.ObjectID, &v.BlobID, &v.Size, &v.SHA256, &v.ContentType, &replacedAt, &replacedBy, &v.Seq)
+	err := sc.Scan(&v.ID, &v.ObjectID, &v.BlobID, &v.Size, &v.SHA256, &v.ContentType, &modifiedAt, &replacedAt, &replacedBy, &v.Seq)
 	if err != nil {
 		return domain.Version{}, mapErr(err)
 	}
-	v.ReplacedAt, v.ReplacedBy = fromMS(replacedAt), replacedBy.String
+	v.ModifiedAt, v.ReplacedAt, v.ReplacedBy = fromMS(modifiedAt), fromMS(replacedAt), replacedBy.String
 	return v, nil
 }
 
@@ -87,8 +88,8 @@ func (t *Tx) InsertVersion(ctx context.Context, v domain.Version) error {
 	if v.ReplacedBy != "" {
 		by = sql.NullString{String: v.ReplacedBy, Valid: true}
 	}
-	_, err = t.tx.ExecContext(ctx, `INSERT INTO versions (`+versionCols+`) VALUES (?,?,?,?,?,?,?,?,?)`,
-		v.ID, v.ObjectID, v.BlobID, v.Size, v.SHA256, v.ContentType, ms(v.ReplacedAt), by, seq)
+	_, err = t.tx.ExecContext(ctx, `INSERT INTO versions (`+versionCols+`) VALUES (?,?,?,?,?,?,?,?,?,?)`,
+		v.ID, v.ObjectID, v.BlobID, v.Size, v.SHA256, v.ContentType, ms(v.ModifiedAt), ms(v.ReplacedAt), by, seq)
 	if err != nil {
 		return fmt.Errorf("insert version: %w", mapErr(err))
 	}

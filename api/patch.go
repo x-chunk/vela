@@ -52,6 +52,9 @@ type ObjectPatch struct {
 	ContentType Optional[string]
 	Disposition Optional[Disposition]
 	ExpiresAt   Optional[time.Time]
+	// ModifiedAt sets the modification time of the content; null means the
+	// time of the request. Servers without features.modified_at reject it.
+	ModifiedAt Optional[time.Time]
 }
 
 // patchFields maps JSON names to fields. It is the single list of patchable
@@ -69,6 +72,7 @@ func (p *ObjectPatch) patchFields() map[string]interface {
 		"content_type": &p.ContentType,
 		"disposition":  &p.Disposition,
 		"expires_at":   &p.ExpiresAt,
+		"modified_at":  &p.ModifiedAt,
 	}
 }
 
@@ -124,11 +128,12 @@ func (p ObjectPatch) MarshalJSON() ([]byte, error) {
 	add("content_type", p.ContentType.Set, p.ContentType.marshal())
 	add("disposition", p.Disposition.Set, p.Disposition.marshal())
 	add("expires_at", p.ExpiresAt.Set, p.ExpiresAt.marshal())
+	add("modified_at", p.ModifiedAt.Set, p.ModifiedAt.marshal())
 	return json.Marshal(doc)
 }
 
 // IsEmpty reports whether the patch changes nothing.
 func (p ObjectPatch) IsEmpty() bool {
 	return !p.Visibility.Set && !p.Title.Set && !p.Description.Set && !p.Tags.Set &&
-		!p.ContentType.Set && !p.Disposition.Set && !p.ExpiresAt.Set
+		!p.ContentType.Set && !p.Disposition.Set && !p.ExpiresAt.Set && !p.ModifiedAt.Set
 }

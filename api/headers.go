@@ -40,6 +40,9 @@ const (
 	HeaderDisposition = "X-Vela-Disposition"
 	HeaderExpiresAt   = "X-Vela-Expires-At"
 	HeaderSHA256      = "X-Vela-SHA256"
+	// HeaderModifiedAt carries the modification time of uploaded content;
+	// servers without features.modified_at ignore it.
+	HeaderModifiedAt = "X-Vela-Modified-At"
 )
 
 // ExpiresNone is the X-Vela-Expires-At value that clears an expiry.
