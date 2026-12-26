@@ -39,9 +39,12 @@ const (
 	// CodeEditAmbiguous reports a text edit whose old_text occurs more than
 	// once without replace_all; details carry edit_index, matches and lines.
 	CodeEditAmbiguous ErrorCode = "edit_ambiguous"
-	CodeRateLimited   ErrorCode = "rate_limited"
-	CodeInternal      ErrorCode = "internal"
-	CodeUnavailable   ErrorCode = "unavailable"
+	// CodeTooManyUploads refuses a new resumable upload while the server
+	// already holds as many unfinished ones as it allows.
+	CodeTooManyUploads ErrorCode = "too_many_uploads"
+	CodeRateLimited    ErrorCode = "rate_limited"
+	CodeInternal       ErrorCode = "internal"
+	CodeUnavailable    ErrorCode = "unavailable"
 )
 
 // Status returns the HTTP status that accompanies the code.
@@ -67,7 +70,7 @@ func (c ErrorCode) Status() int {
 		return http.StatusUnsupportedMediaType
 	case CodeNotText, CodeEditNotFound, CodeEditAmbiguous:
 		return http.StatusUnprocessableEntity
-	case CodeRateLimited:
+	case CodeRateLimited, CodeTooManyUploads:
 		return http.StatusTooManyRequests
 	case CodeUnavailable:
 		return http.StatusServiceUnavailable

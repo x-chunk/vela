@@ -127,8 +127,9 @@ func (s *Service) CollectBlobs(ctx context.Context) (int, error) {
 	}
 }
 
-// RunBlobCollectorLoop runs CollectBlobs every interval until ctx ends, so
-// that deleted content does not wait for the daily janitor.
+// RunBlobCollectorLoop ends expired uploads and runs CollectBlobs every
+// interval until ctx ends, so that neither they nor deleted content wait for
+// the daily janitor.
 func (s *Service) RunBlobCollectorLoop(ctx context.Context, interval time.Duration) {
 	t := time.NewTicker(interval)
 	defer t.Stop()
@@ -137,6 +138,11 @@ func (s *Service) RunBlobCollectorLoop(ctx context.Context, interval time.Durati
 		case <-ctx.Done():
 			return
 		case <-t.C:
+		}
+		// Expired upload sessions hold storage and slots, so they do not
+		// wait for the daily janitor either.
+		if _, err := s.expireUploads(ctx, s.now()); err != nil && ctx.Err() == nil {
+			s.log.Warn("upload session cleanup failed", "error", err)
 		}
 		if n, err := s.CollectBlobs(ctx); err != nil && ctx.Err() == nil {
 			s.log.Warn("blob collection failed", "error", err)

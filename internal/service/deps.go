@@ -45,6 +45,12 @@ type Reader interface {
 
 	WebSessionByHash(ctx context.Context, idHash []byte) (domain.WebSession, error)
 
+	UploadByID(ctx context.Context, id string) (domain.Upload, error)
+	UploadParts(ctx context.Context, id string) ([]content.Part, error)
+	OpenUploads(ctx context.Context, within, path string) ([]domain.Upload, error)
+	CountOpenUploads(ctx context.Context) (int, error)
+	ExpiredUploads(ctx context.Context, now time.Time, limit int) ([]domain.Upload, error)
+
 	DueBlobDeletions(ctx context.Context, now time.Time, limit int) ([]string, error)
 	LockHeld(ctx context.Context, name string, now time.Time) (bool, error)
 }
@@ -87,6 +93,11 @@ type Writer interface {
 	DeleteWebSessions(ctx context.Context) (int, error)
 	DeleteStaleWebSessions(ctx context.Context, now, idleCutoff time.Time) (int, error)
 
+	InsertUpload(ctx context.Context, u domain.Upload) error
+	AdvanceUpload(ctx context.Context, u domain.Upload, part content.Part) error
+	FinishUpload(ctx context.Context, id string, result []byte, at, expires time.Time) error
+	DeleteUpload(ctx context.Context, id string) error
+
 	EnqueueBlobDeletion(ctx context.Context, blobID string, notBefore time.Time) (bool, error)
 	DeleteBlobDeletion(ctx context.Context, blobID string) error
 
@@ -108,6 +119,7 @@ type Store interface {
 // Blobs combines persistence with backend maintenance and local delivery paths.
 type Blobs interface {
 	content.Store
+	content.PartStore
 	RelPath(id string) string
 	CleanTmp(cutoff time.Time) (int, error)
 }

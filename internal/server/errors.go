@@ -35,6 +35,7 @@ var errorCodes = []struct {
 	{service.ErrNotText, api.CodeNotText},
 	{service.ErrEditNotFound, api.CodeEditNotFound},
 	{service.ErrEditAmbiguous, api.CodeEditAmbiguous},
+	{service.ErrTooManyUploads, api.CodeTooManyUploads},
 	{errRateLimited, api.CodeRateLimited},
 	{errMethodNotAllowed, api.CodeMethodNotAllowed},
 	{errUnavailable, api.CodeUnavailable},

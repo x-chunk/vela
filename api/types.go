@@ -207,6 +207,11 @@ type Limits struct {
 	MaxVersions int `json:"max_versions"`
 	// VersionRetention is how long a version is kept after it was replaced.
 	VersionRetention string `json:"version_retention"`
+	// UploadPartBytes is the part size of new resumable uploads and
+	// UploadSessionTTL how long one may pause. Both are set only when
+	// Features.ResumableUploads is.
+	UploadPartBytes  int64  `json:"upload_part_bytes"`
+	UploadSessionTTL string `json:"upload_session_ttl"`
 }
 
 // Info is the response of GET /api/v1/info.
@@ -239,6 +244,8 @@ type Features struct {
 	// ModifiedAt announces modified_at on objects, uploads and patches
 	// (docs/SPEC-modified-at.md).
 	ModifiedAt bool `json:"modified_at"`
+	// ResumableUploads announces /api/v1/uploads (docs/SPEC-uploads.md).
+	ResumableUploads bool `json:"resumable_uploads"`
 }
 
 // Health is the response of GET /healthz.

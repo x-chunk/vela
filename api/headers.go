@@ -26,7 +26,9 @@ const (
 	// RouteVersions serves the previous versions of files
 	// (docs/SPEC-versions.md).
 	RouteVersions = APIPrefix + "/versions"
-	RouteHealth   = "/healthz"
+	// RouteUploads manages resumable uploads (docs/SPEC-uploads.md).
+	RouteUploads = APIPrefix + "/uploads"
+	RouteHealth  = "/healthz"
 )
 
 // Request and response headers. Header names are case-insensitive on the wire;

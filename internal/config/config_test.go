@@ -147,6 +147,33 @@ func TestVersionSettings(t *testing.T) {
 	}
 }
 
+func TestUploadSettings(t *testing.T) {
+	t.Parallel()
+	c, err := Load(nil, env(nil))
+	if err != nil || c.UploadPartSize != 8<<20 || c.UploadSessionTTL != 24*time.Hour || c.MaxUploadSessions != 32 {
+		t.Fatalf("defaults = %+v, %v", c, err)
+	}
+	for key, values := range map[string][]string{
+		"VELA_UPLOAD_PART_SIZE":    {"512KiB", "65MiB", "x"},
+		"VELA_UPLOAD_SESSION_TTL":  {"30s", "8d", ""},
+		"VELA_MAX_UPLOAD_SESSIONS": {"0", "1025", "many"},
+	} {
+		for _, v := range values {
+			if _, err := Load(nil, env(map[string]string{key: v})); err == nil || !strings.Contains(err.Error(), key) {
+				t.Errorf("%s=%q: %v", key, v, err)
+			}
+		}
+	}
+	// The parts of a bucket must match its validated part size.
+	c, err = Load(nil, env(map[string]string{
+		"VELA_STORAGE": "r2", "VELA_R2_ENDPOINT": "https://s3.example.com", "VELA_R2_BUCKET": "b", "VELA_R2_ACCESS_KEY_ID": "k",
+		"VELA_R2_SECRET_ACCESS_KEY": "s", "VELA_R2_PART_SIZE": "11MiB", "VELA_UPLOAD_PART_SIZE": "2MiB",
+	}))
+	if err != nil || c.UploadPartSize != 11<<20 {
+		t.Errorf("R2 part size = %+v, %v", c, err)
+	}
+}
+
 func TestRootIndex(t *testing.T) {
 	for _, value := range []string{"on", "off", "inherit", "", "true"} {
 		t.Run(value, func(t *testing.T) {

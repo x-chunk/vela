@@ -78,6 +78,7 @@ func (c *Config) loadStorage(lookup func(string) (string, bool)) error {
 		r.Endpoint = "https://" + r.AccountID + ".r2.cloudflarestorage.com"
 	}
 	if c.Storage == "r2" {
+		c.UploadPartSize = r.PartSize
 		if err := r.Validate(); err != nil {
 			return err
 		}

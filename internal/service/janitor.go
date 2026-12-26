@@ -82,19 +82,11 @@ func (s *Service) RunJanitor(ctx context.Context) (JanitorReport, error) {
 		{"versions", s.janitorVersions},
 		{"signing_keys", s.janitorSigningKeys},
 		{"web_sessions", s.janitorWebSessions},
+		{"upload_sessions", s.expireUploads},
 		{"tmp_files", s.janitorTmp},
 		{"orphan_blobs", s.janitorOrphans},
 		{"blob_gc", func(ctx context.Context, _ time.Time) (int, error) { return s.CollectBlobs(ctx) }},
-	}
-	if cleaner, ok := s.blobs.(interface {
-		CleanParts(context.Context, time.Time, func(string) bool) (int, error)
-	}); ok {
-		tasks = append(tasks, struct {
-			name string
-			run  func(context.Context, time.Time) (int, error)
-		}{"multipart_uploads", func(ctx context.Context, now time.Time) (int, error) {
-			return cleaner.CleanParts(ctx, now.Add(-24*time.Hour), func(string) bool { return false })
-		}})
+		{"multipart_uploads", s.janitorParts},
 	}
 	var report JanitorReport
 	for _, t := range tasks {

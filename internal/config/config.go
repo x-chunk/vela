@@ -51,9 +51,14 @@ type Config struct {
 	TrashRetention       time.Duration
 	// VersionLimit is the number of previous versions kept per file, or
 	// api.VersionsOff or api.VersionsUnlimited.
-	VersionLimit      int
-	VersionRetention  time.Duration
-	JanitorInterval   time.Duration
+	VersionLimit     int
+	VersionRetention time.Duration
+	JanitorInterval  time.Duration
+	// UploadPartSize is the part size of resumable uploads. With R2 it is
+	// always R2.PartSize, which the bucket's limits are validated against.
+	UploadPartSize    int64
+	UploadSessionTTL  time.Duration
+	MaxUploadSessions int
 	RootIndex         api.IndexMode
 	SiteTitle         string
 	ThemeDir          string
@@ -130,6 +135,9 @@ var settings = []setting{
 	{"VELA_ACCEL_PREFIX", "accel-prefix", "", "nginx X-Accel-Redirect prefix; empty serves files directly", parseAccelPrefix},
 	{"VELA_TRUSTED_PROXIES", "trusted-proxies", "127.0.0.1/32,::1/128", "CIDRs whose X-Real-IP/X-Forwarded-For/X-Request-ID are trusted", parseProxies},
 	{"VELA_MAX_UPLOAD", "max-upload", "2GiB", "maximum upload size (keep in sync with nginx client_max_body_size)", sizeSetting(func(c *Config) *int64 { return &c.MaxUpload })},
+	{"VELA_UPLOAD_PART_SIZE", "upload-part-size", "8MiB", "part size of resumable uploads with filesystem storage, 1MiB-64MiB (R2 uses VELA_R2_PART_SIZE)", sizeSetting(func(c *Config) *int64 { return &c.UploadPartSize })},
+	{"VELA_UPLOAD_SESSION_TTL", "upload-session-ttl", "24h", "how long a resumable upload may pause before it is discarded (at most 7d)", durationSetting(func(c *Config) *time.Duration { return &c.UploadSessionTTL })},
+	{"VELA_MAX_UPLOAD_SESSIONS", "max-upload-sessions", "32", "unfinished resumable uploads kept at a time, 1-1024", parseUploadSessions},
 	{"VELA_MAX_CREATE", "max-create", "1MiB", "maximum size of inline content for POST /api/v1/objects", sizeSetting(func(c *Config) *int64 { return &c.MaxCreate })},
 	{"VELA_LINK_DEFAULT_TTL", "link-default-ttl", "24h", "default signed link lifetime", durationSetting(func(c *Config) *time.Duration { return &c.LinkDefaultTTL })},
 	{"VELA_LINK_MAX_TTL", "link-max-ttl", "30d", "maximum signed link lifetime", durationSetting(func(c *Config) *time.Duration { return &c.LinkMaxTTL })},
@@ -208,6 +216,8 @@ func (c *Config) validate() error {
 	check(c.DataDir != "", "VELA_DATA_DIR must not be empty")
 	check(c.MaxUpload > 0, "VELA_MAX_UPLOAD must be positive")
 	check(c.MaxCreate > 0, "VELA_MAX_CREATE must be positive")
+	check(c.UploadPartSize >= 1<<20 && c.UploadPartSize <= 64<<20, "VELA_UPLOAD_PART_SIZE must be between 1MiB and 64MiB")
+	check(c.UploadSessionTTL >= time.Minute && c.UploadSessionTTL <= 7*api.Day, "VELA_UPLOAD_SESSION_TTL must be between 1m and 7d")
 	check(c.LinkDefaultTTL > 0, "VELA_LINK_DEFAULT_TTL must be positive")
 	check(c.LinkDefaultTTL <= c.LinkMaxTTL, "VELA_LINK_DEFAULT_TTL (%s) must not exceed VELA_LINK_MAX_TTL (%s)",
 		api.FormatDuration(c.LinkDefaultTTL), api.FormatDuration(c.LinkMaxTTL))
@@ -338,6 +348,15 @@ func parseVersionLimit(c *Config, v string) error {
 		return fmt.Errorf("%q must be a positive number, unlimited or off", v)
 	}
 	c.VersionLimit = n
+	return nil
+}
+
+func parseUploadSessions(c *Config, v string) error {
+	n, err := strconv.Atoi(strings.TrimSpace(v))
+	if err != nil || n < 1 || n > 1024 {
+		return fmt.Errorf("%q must be a number between 1 and 1024", v)
+	}
+	c.MaxUploadSessions = n
 	return nil
 }
 

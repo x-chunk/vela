@@ -29,8 +29,10 @@ func (s *Service) Info(p Principal) api.Info {
 
 			MaxVersions:      s.opts.VersionLimit,
 			VersionRetention: api.FormatDuration(s.opts.VersionRetention),
+			UploadPartBytes:  s.opts.UploadPartSize,
+			UploadSessionTTL: api.FormatDuration(s.opts.UploadSessionTTL),
 		},
-		Features: api.Features{Symlinks: true, SymlinkTreeSkip: true, TextEdits: true, Versions: true, MoveReplace: true, ModifiedAt: true},
+		Features: api.Features{Symlinks: true, SymlinkTreeSkip: true, TextEdits: true, Versions: true, MoveReplace: true, ModifiedAt: true, ResumableUploads: true},
 	}
 }
 
@@ -448,6 +450,7 @@ func (s *Service) Upload(ctx context.Context, p Principal, in UploadInput) (api.
 	if err := p.checkPath(path); err != nil {
 		return api.Object{}, false, err
 	}
+	in.Path = path
 	if in.ContentLength > s.opts.MaxUpload {
 		return api.Object{}, false, newErr(ErrTooLarge, map[string]any{"limit_bytes": s.opts.MaxUpload},
 			"content is %d bytes; the upload limit is %d bytes", in.ContentLength, s.opts.MaxUpload)
@@ -481,27 +484,9 @@ func (s *Service) Upload(ctx context.Context, p Principal, in UploadInput) (api.
 		created bool
 	)
 	err = s.store.Update(ctx, func(w Writer) error {
-		existing, err := s.uploadTarget(ctx, w, path, in)
-		if err != nil {
-			return err
-		}
-		if existing == nil {
-			result = s.newObjectFrom(path, b, &m, now)
-			created = true
-			return w.InsertObject(ctx, result)
-		}
-		o := *existing
-		contentType := m.contentType
-		if contentType == "" {
-			contentType = mimetype.Detect(path, b.sniff)
-		}
-		c := newContent{blobID: b.id, size: b.size, sha256: b.sha256, contentType: contentType, modifiedAt: m.modifiedAt(now)}
-		if err := s.replaceContent(ctx, w, &o, c, p.KeyID, now, false); err != nil {
-			return err
-		}
-		m.apply(&o)
-		result = o
-		return w.UpdateObject(ctx, o)
+		var err error
+		result, created, err = s.storeUpload(ctx, w, p, in, &m, b, now)
+		return err
 	})
 	if err != nil {
 		// The new blob was never referenced by a committed row.
@@ -509,6 +494,31 @@ func (s *Service) Upload(ctx context.Context, p Principal, in UploadInput) (api.
 		return api.Object{}, false, err
 	}
 	return s.objectDTO(result, p.Prefix, now), created, nil
+}
+
+// storeUpload makes a complete blob the content of the object at in.Path
+// inside a transaction, creating the object or replacing its content, after
+// checking the preconditions of in. Plain and resumable uploads share it.
+func (s *Service) storeUpload(ctx context.Context, w Writer, p Principal, in UploadInput, m *metaInput, b blobInfo, now time.Time) (domain.Object, bool, error) {
+	existing, err := s.uploadTarget(ctx, w, in.Path, in)
+	if err != nil {
+		return domain.Object{}, false, err
+	}
+	if existing == nil {
+		o := s.newObjectFrom(in.Path, b, m, now)
+		return o, true, w.InsertObject(ctx, o)
+	}
+	o := *existing
+	contentType := m.contentType
+	if contentType == "" {
+		contentType = mimetype.Detect(in.Path, b.sniff)
+	}
+	c := newContent{blobID: b.id, size: b.size, sha256: b.sha256, contentType: contentType, modifiedAt: m.modifiedAt(now)}
+	if err := s.replaceContent(ctx, w, &o, c, p.KeyID, now, false); err != nil {
+		return domain.Object{}, false, err
+	}
+	m.apply(&o)
+	return o, false, w.UpdateObject(ctx, o)
 }
 
 // uploadTarget evaluates the upload preconditions and returns the object to

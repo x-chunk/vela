@@ -35,6 +35,9 @@ var (
 	// ErrEditAmbiguous reports a text edit whose old_text occurs more than
 	// once without replace_all.
 	ErrEditAmbiguous = errors.New("edit text is ambiguous")
+	// ErrTooManyUploads refuses a resumable upload beyond the limit of
+	// unfinished ones.
+	ErrTooManyUploads = errors.New("too many uploads")
 	// ErrUploadInterrupted means the client stopped sending the body.
 	ErrUploadInterrupted = errors.New("upload interrupted")
 )

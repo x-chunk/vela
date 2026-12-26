@@ -49,6 +49,14 @@ type Options struct {
 	LockLease time.Duration
 	// MaxConcurrentUploads bounds active upload buffers; excess uploads wait.
 	MaxConcurrentUploads int
+	// UploadPartSize is the part size of new resumable uploads (default
+	// DefaultUploadPartSize), UploadSessionTTL how long one may pause
+	// (default DefaultUploadSessionTTL, at most MaxUploadSessionAge) and
+	// MaxUploadSessions how many may be unfinished at a time (default
+	// DefaultMaxUploadSessions); see uploads.go.
+	UploadPartSize    int64
+	UploadSessionTTL  time.Duration
+	MaxUploadSessions int
 	// WebSessionIdle and WebSessionMax bound web sessions (defaults
 	// DefaultWebSessionIdle and DefaultWebSessionMax); see web.go.
 	WebSessionIdle time.Duration
@@ -79,6 +87,8 @@ type Service struct {
 	gcMu      sync.Mutex
 	backupMu  sync.Mutex
 	uploads   chan struct{}
+	// sessions serializes the requests of one resumable upload.
+	sessions keyedMutex
 	// beforeJanitorTask is a test hook called before each janitor task.
 	beforeJanitorTask func(task string)
 	// owner identifies this process in cross-process advisory locks.
@@ -120,6 +130,16 @@ func New(d Deps, o Options) (*Service, error) {
 	}
 	if o.MaxConcurrentUploads <= 0 {
 		o.MaxConcurrentUploads = 4
+	}
+	if o.UploadPartSize <= 0 {
+		o.UploadPartSize = DefaultUploadPartSize
+	}
+	if o.UploadSessionTTL <= 0 {
+		o.UploadSessionTTL = DefaultUploadSessionTTL
+	}
+	o.UploadSessionTTL = min(o.UploadSessionTTL, MaxUploadSessionAge)
+	if o.MaxUploadSessions <= 0 {
+		o.MaxUploadSessions = DefaultMaxUploadSessions
 	}
 	if o.WebSessionIdle <= 0 {
 		o.WebSessionIdle = DefaultWebSessionIdle
@@ -280,16 +300,26 @@ type blobInfo struct {
 	sniff  []byte
 }
 
+// uploadSlot waits for one of the MaxConcurrentUploads slots, which bound the
+// memory that request bodies occupy.
+func (s *Service) uploadSlot(ctx context.Context) (release func(), err error) {
+	select {
+	case s.uploads <- struct{}{}:
+		return func() { <-s.uploads }, nil
+	case <-ctx.Done():
+		return nil, newErr(ErrUploadInterrupted, nil, "upload interrupted")
+	}
+}
+
 // writeBlob streams r into a new blob, enforcing limit and, when wantSHA256 is
 // set, verifying the checksum before the database may reference it. The caller
 // must delete the blob if the database transaction that references it fails.
 func (s *Service) writeBlob(ctx context.Context, r io.Reader, limit int64, wantSHA256 string) (blobInfo, error) {
-	select {
-	case s.uploads <- struct{}{}:
-		defer func() { <-s.uploads }()
-	case <-ctx.Done():
-		return blobInfo{}, newErr(ErrUploadInterrupted, nil, "upload interrupted")
+	release, err := s.uploadSlot(ctx)
+	if err != nil {
+		return blobInfo{}, err
 	}
+	defer release()
 	sn := &sniffer{}
 	lr := &limitReader{r: r, remaining: limit, ctx: ctx}
 	id := s.ids.New()

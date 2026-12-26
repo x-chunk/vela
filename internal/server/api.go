@@ -67,6 +67,10 @@ func (s *Server) apiRoutes() http.Handler {
 	route(api.RouteVersions+"/{id}", map[string]apiHandler{http.MethodGet: s.handleVersionStat, http.MethodDelete: s.handleVersionPurge})
 	route(api.RouteVersions+"/{id}/content", map[string]apiHandler{http.MethodGet: s.handleVersionDownload})
 	route(api.RouteVersions+"/{id}/restore", map[string]apiHandler{http.MethodPost: s.handleVersionRestore})
+	route(api.RouteUploads, map[string]apiHandler{http.MethodGet: s.handleUploadList, http.MethodPost: s.handleUploadCreate})
+	route(api.RouteUploads+"/{id}", map[string]apiHandler{http.MethodGet: s.handleUploadStat, http.MethodDelete: s.handleUploadAbort})
+	route(api.RouteUploads+"/{id}/parts/{number}", map[string]apiHandler{http.MethodPut: s.handleUploadPart})
+	route(api.RouteUploads+"/{id}/complete", map[string]apiHandler{http.MethodPost: s.handleUploadComplete})
 	route(api.RouteLinks, map[string]apiHandler{http.MethodGet: s.handleLinkList, http.MethodPost: s.handleLinkCreate})
 	route(api.RouteLinks+"/{id}", map[string]apiHandler{http.MethodDelete: s.handleLinkRevoke})
 	mux.Handle("/", s.apiEndpoint("unknown", func(http.ResponseWriter, *http.Request, service.Principal) error {
@@ -335,7 +339,12 @@ func (s *Server) handleUpload(w http.ResponseWriter, r *http.Request, p service.
 	if err != nil {
 		return err
 	}
-	w.Header().Set("ETag", api.FormatRevisionETag(o.Revision))
+	writeUploaded(w, o, created)
+	return nil
+}
+
+// writeUploaded answers a finished upload, plain or resumable.
+func writeUploaded(w http.ResponseWriter, o api.Object, created bool) {
 	status := http.StatusOK
 	if created {
 		status = http.StatusCreated
@@ -343,7 +352,6 @@ func (s *Server) handleUpload(w http.ResponseWriter, r *http.Request, p service.
 	}
 	w.Header().Set("ETag", api.FormatRevisionETag(o.Revision))
 	writeJSON(w, status, o)
-	return nil
 }
 
 func (s *Server) handleEdit(w http.ResponseWriter, r *http.Request, p service.Principal) error {
