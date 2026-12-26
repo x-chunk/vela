@@ -77,7 +77,7 @@ func (a *App) putCommand() *cobra.Command {
 	}
 	m.register(cmd)
 	f := cmd.Flags()
-	f.BoolVar(&force, "force", false, "overwrite existing files")
+	f.BoolVar(&force, "force", false, "overwrite existing files (their content is kept as a version, see \"vela versions\")")
 	f.BoolVar(&dryRun, "dry-run", false, "show what would be uploaded and where")
 	f.BoolVar(&hidden, "hidden", false, "include hidden files (.name) with -r")
 	f.BoolVarP(&recursive, "recursive", "r", false, "upload directories recursively")

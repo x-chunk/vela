@@ -80,6 +80,23 @@ func hintFor(err error, code api.ErrorCode, hint string) error {
 	return err
 }
 
+// requireFeature refuses to use a capability the server does not announce.
+// Asking first matters: an old server answers an unknown route with a bare
+// 404 and ignores unknown headers, so the command would fail obscurely or
+// silently do less than asked.
+func requireFeature(ctx context.Context, c *client.Client, has func(api.Features) bool, what string) (*api.Info, error) {
+	info, err := c.Info(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if !has(info.Features) {
+		return nil, &cliError{code: exitError, slug: "unsupported",
+			msg:  fmt.Sprintf("the server (velad %s) does not support %s", info.ServerVersion, what),
+			hint: "upgrade velad"}
+	}
+	return info, nil
+}
+
 // exitCode maps an error to the process exit status.
 func exitCode(err error) int {
 	var ce *cliError

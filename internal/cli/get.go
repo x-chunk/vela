@@ -91,28 +91,17 @@ func (a *App) getCommand() *cobra.Command {
 				return err
 			}
 			if local == "-" {
-				return a.download(ctx, c, o, a.Out, false)
+				return a.download(ctx, objectSource(c, o), a.Out, false)
 			}
-			// The target directory is the user's choice and may be anything,
-			// a symlink included; the file is created inside it, relative to
-			// an opened handle.
-			dir, name := ".", api.BaseName(o.Path)
-			switch fi, err := os.Stat(local); {
-			case local == "":
-			case err == nil && fi.IsDir():
-				dir = local
-			default:
-				dir, name = filepath.Dir(local), filepath.Base(local)
-			}
-			root, err := os.OpenRoot(dir)
+			root, name, err := openTarget(local, api.BaseName(o.Path))
 			if err != nil {
 				return err
 			}
 			defer func() { _ = root.Close() }()
-			if err := a.downloadFile(ctx, c, o, root, name, force); err != nil {
+			if err := a.downloadFile(ctx, objectSource(c, o), root, name, force); err != nil {
 				return err
 			}
-			local = filepath.Join(dir, name)
+			local = filepath.Join(root.Name(), name)
 			if a.jsonOut {
 				return a.printer.JSONValue(o)
 			}
@@ -125,6 +114,23 @@ func (a *App) getCommand() *cobra.Command {
 	cmd.Flags().BoolVar(&force, "force", false, "overwrite existing local files")
 	byTag.register(cmd)
 	return cmd
+}
+
+// openTarget resolves the LOCAL argument of a single download: a directory
+// takes the file under its remote name, anything else names the file. The
+// target directory is the user's choice and may be anything, a symlink
+// included; the file is created inside it, relative to an opened handle.
+func openTarget(local, remoteName string) (*os.Root, string, error) {
+	dir, name := ".", remoteName
+	switch fi, err := os.Stat(local); {
+	case local == "":
+	case err == nil && fi.IsDir():
+		dir = local
+	default:
+		dir, name = filepath.Dir(local), filepath.Base(local)
+	}
+	root, err := os.OpenRoot(dir)
+	return root, name, err
 }
 
 // getTagged downloads the objects of a tag selection below the directory in
@@ -217,7 +223,7 @@ func (a *App) downloadTree(ctx context.Context, c *client.Client, objs []api.Obj
 				continue
 			}
 		}
-		errs[i] = a.downloadFile(ctx, c, o, root, rel, force)
+		errs[i] = a.downloadFile(ctx, objectSource(c, o), root, rel, force)
 		if errs[i] == nil {
 			a.printer.Infof("%s -> %s", o.Path, filepath.Join(local, rel))
 		}
@@ -236,12 +242,25 @@ func (a *App) downloadTree(ctx context.Context, c *client.Client, objs []api.Obj
 	return nil
 }
 
-// downloadFile writes an object to name inside root: into a temporary file
+// downloadSource is remote content with what a download must yield.
+type downloadSource struct {
+	path   string
+	size   int64
+	sha256 string
+	open   func(context.Context) (io.ReadCloser, *client.DownloadInfo, error)
+}
+
+func objectSource(c *client.Client, o *api.Object) downloadSource {
+	return downloadSource{path: o.Path, size: o.Size, sha256: o.SHA256,
+		open: func(ctx context.Context) (io.ReadCloser, *client.DownloadInfo, error) { return c.Download(ctx, o.Path) }}
+}
+
+// downloadFile writes remote content to name inside root: into a temporary file
 // in the same directory, verified, then published. Without force the
 // publication is a hard link, which fails atomically if name exists, so a
 // file that appears during the download is never replaced; with force it is
 // a rename over the target.
-func (a *App) downloadFile(ctx context.Context, c *client.Client, o *api.Object, root *os.Root, name string, force bool) (err error) {
+func (a *App) downloadFile(ctx context.Context, src downloadSource, root *os.Root, name string, force bool) (err error) {
 	display := filepath.Join(root.Name(), name)
 	exists := func() error {
 		return &cliError{code: exitConflict, slug: "already_exists", msg: "local file exists: " + display, hint: "use --force to overwrite"}
@@ -265,8 +284,8 @@ func (a *App) downloadFile(ctx context.Context, c *client.Client, o *api.Object,
 			_ = root.Remove(tmpName)
 		}
 	}()
-	bar := a.progressEnabled() && o.Size > progressThreshold
-	if err := a.download(ctx, c, o, tmp, bar); err != nil {
+	bar := a.progressEnabled() && src.size > progressThreshold
+	if err := a.download(ctx, src, tmp, bar); err != nil {
 		return err
 	}
 	if err := tmp.Close(); err != nil {
@@ -339,10 +358,10 @@ func createTemp(root *os.Root, dir string) (*os.File, string, error) {
 	return nil, "", fmt.Errorf("could not create a temporary file in %s", filepath.Join(root.Name(), dir))
 }
 
-// download streams an object to w and verifies its SHA-256 against the
+// download streams remote content to w and verifies its SHA-256 against the
 // metadata, so a truncated or corrupted transfer is reported, not saved.
-func (a *App) download(ctx context.Context, c *client.Client, o *api.Object, w io.Writer, bar bool) error {
-	rc, _, err := c.Download(ctx, o.Path)
+func (a *App) download(ctx context.Context, src downloadSource, w io.Writer, bar bool) error {
+	rc, _, err := src.open(ctx)
 	if err != nil {
 		return err
 	}
@@ -351,7 +370,7 @@ func (a *App) download(ctx context.Context, c *client.Client, o *api.Object, w i
 	dst := io.MultiWriter(w, h)
 	var prog *output.Progress
 	if bar {
-		prog = output.NewProgress(a.Err, o.Path, o.Size, a.colorEnabled(a.ErrIsTerminal()))
+		prog = output.NewProgress(a.Err, src.path, src.size, a.colorEnabled(a.ErrIsTerminal()))
 		dst = io.MultiWriter(dst, prog.Writer())
 	}
 	_, err = io.Copy(dst, rc)
@@ -363,10 +382,10 @@ func (a *App) download(ctx context.Context, c *client.Client, o *api.Object, w i
 		}
 	}
 	if err != nil {
-		return &client.NetworkError{Err: fmt.Errorf("download %s: %w", o.Path, err)}
+		return &client.NetworkError{Err: fmt.Errorf("download %s: %w", src.path, err)}
 	}
-	if got := hex.EncodeToString(h.Sum(nil)); got != o.SHA256 {
-		return fmt.Errorf("download %s: checksum mismatch (got %s, want %s); the file may have changed during the download", o.Path, got, o.SHA256)
+	if got := hex.EncodeToString(h.Sum(nil)); got != src.sha256 {
+		return fmt.Errorf("download %s: checksum mismatch (got %s, want %s); the file may have changed during the download", src.path, got, src.sha256)
 	}
 	return nil
 }
