@@ -29,7 +29,7 @@ exclusion of the S3 SDK from the CLI are enforced by
 API keys arrive only in `Authorization: Bearer`, or once in the optional
 [web sign-in](web-auth.md) form, which exchanges them for a read-only browser
 session; scope ordering is `ro`, `rw`, `admin`. Every operation checks its key prefix, including move source and target,
-restore destination, trash, and links. Ancestor directory listings narrow to the
+restore destination, trash, versions, and links. Ancestor directory listings narrow to the
 key subtree. Purge requires `admin`; listing working signed URLs requires `rw`.
 Keys are administered through local `velad key` commands, never HTTP.
 
@@ -47,6 +47,13 @@ remain attached to object IDs. Deletion normally snapshots an object into trash;
 restoration retains its object ID. Expired objects become inaccessible publicly
 immediately, but authenticated API reads remain possible until janitor cleanup.
 Physical content deletion follows the [storage durability rules](storage.md).
+
+Every operation that replaces content goes through `service.replaceContent`,
+which keeps the previous blob as a [version](SPEC-versions.md) of the file. A
+version belongs to the file by object ID and shares its fate: it follows renames,
+the trash, and a restore, and is purged with the file. Reading and restoring
+versions requires `rw`, purging them `admin`; the key prefix applies to the
+current path. No public route, signed link, or web session resolves a version.
 
 A [symlink](SPEC-symlinks.md) (`kind: symlink`) is an object without a blob that
 refers to a file by ID, so moves of the file keep it working, overwrites change
@@ -96,6 +103,10 @@ accept HEAD. Routing lives in [`internal/server/api.go`](../internal/server/api.
 | GET / DELETE | `/trash` | List / purge trash |
 | DELETE | `/trash/{id}` | Purge one trash entry |
 | POST | `/trash/{id}/restore` | Restore an entry |
+| GET / DELETE | `/versions` | List / purge the previous versions of a file |
+| GET / DELETE | `/versions/{id}` | Stat / purge one version |
+| GET | `/versions/{id}/content` | Download a version |
+| POST | `/versions/{id}/restore` | Make a version the current content again |
 | GET / POST | `/links` | List / create signed links |
 | DELETE | `/links/{id}` | Revoke a link |
 

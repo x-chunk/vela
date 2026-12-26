@@ -565,6 +565,10 @@ Query: `recursive` (для префикса, путь с завершающим 
 - `DELETE /api/v1/trash/{id}` → окончательное удаление (`admin`). `204`.
 - `DELETE /api/v1/trash?older_than=7d` → очистка (`admin`). `{"purged": n}`. Без `older_than` чистит всё.
 
+#### Версии
+Прежнее содержимое файлов (`/api/v1/versions`): список, скачивание, возврат, удаление — см.
+[SPEC-versions.md](SPEC-versions.md) §4.
+
 #### Ссылки
 - `POST /api/v1/links` с `{"path": "...", "ttl": "2h", "note": "for the reviewer"}` (вместо `ttl` можно `expires_at`) → `201`:
   ```json
@@ -1159,3 +1163,4 @@ Astra читает `AGENTS.md` и `docs/SPEC.md`, проводит ревью н
 | 2026-10-31 | SPEC-symlinks §8 | `vela ln -r --sync` reuses the tag-selection sync with every file under SOURCE selected, with `--prune`, `--prune-trashed`, `--strict`, `--copy-meta` and `-y`. `--prune` never removes symlinks to files outside SOURCE. | Keeping a linked tree current needs the same idempotent rerun as a tag view. Without tags a file moved out of SOURCE cannot be told from one linked by hand, so such symlinks are kept rather than risk deleting manual links. |
 | 2026-12-02 | §12.3 | New `vela edit <remote> [-y]`: edits an existing file in `$EDITOR` and uploads it with `If-Match` on the revision read, keeping the ID, links, metadata and content type. Deliberately limited to UTF-8 text without NUL bytes up to `VELA_MAX_CREATE` (the `vela new` limit); symlinks, larger and binary files are refused before the editor opens. The upload is confirmed unless `-y`; a revision conflict exits 4, and an edit that is not uploaded is kept locally with its path printed. CLI only, no API change. | Editing small notes and configs in place replaces a get/edit/`put --force` round trip that silently overwrites concurrent changes. Larger and binary files are out of scope on purpose: editors may re-encode bytes, and holding the file in memory stays bounded. |
 | 2026-12-08 | §10.3, §10.4; SPEC-edits | New `PATCH /api/v1/content/{path}`: exact `old_text → new_text` replacements applied on the server in order, all or none, with an optional `If-Match`; without it a racing write makes the edit retry on the new content up to three times. Limited to UTF-8 text without NUL up to `VELA_MAX_CREATE`; ID, links, metadata and content type are kept. New 422 codes `not_text`, `edit_not_found`, `edit_ambiguous`, response with per-edit line ranges, `features.text_edits`, `client.EditText`. | Agents and scripts edit notes and configs without resending whole files or overwriting concurrent changes; the logic lives in the server so every client gets the same semantics. Additive to API v1. |
+| 2026-12-26 | §5.3, §9, §10, §12, §13 | Замена содержимого сохраняет прежнее как версию файла (`/api/v1/versions`, `vela versions`, `VELA_VERSION_LIMIT`, `VELA_VERSION_RETENTION`), а не удаляет его. Блобами теперь владеют три таблицы, их список один на сборщик, поиск сирот, бэкап и миграцию хранилища. Полностью: [SPEC-versions.md](SPEC-versions.md). | Перезапись была необратимой: неудачное сохранение из редактора или ошибка клиента уничтожали данные через 15 минут. |

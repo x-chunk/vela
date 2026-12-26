@@ -2,7 +2,7 @@
 
 The backend-independent [`content.Store`](../internal/content/content.go)
 contract stores immutable bytes under opaque IDs. SQLite holds logical paths,
-SHA-256, metadata, keys, signed links, and trash. Every replacement gets a fresh
+SHA-256, metadata, previous versions, keys, signed links, and trash. Every replacement gets a fresh
 blob ID; renames change metadata only. One process selects one backend at startup.
 Configuration defaults and ranges are in [configuration.md](configuration.md).
 
@@ -20,13 +20,17 @@ SQLite uses WAL and `synchronous=NORMAL`, one writer connection with
 run at startup. See [`internal/store`](../internal/store/store.go) and the
 [SQL migrations](../internal/store/migrations/) for the schema.
 
-Overwrite, purge, and orphan cleanup queue unreferenced blobs in `blob_gc` in
-the same transaction that removes their last reference. Physical deletion waits
-for the 15-minute grace period and a FULL WAL checkpoint, then rechecks live and
-trash references. This preserves content across rollback after power loss and
+Replaced content normally becomes a [previous version](SPEC-versions.md) of its
+file: the blob changes its owner and is not copied. Purge, version expiry and
+limits, orphan cleanup, and overwrites with history disabled queue blobs in
+`blob_gc` in the same transaction that removes their last reference. Physical
+deletion waits for the 15-minute grace period and a FULL WAL checkpoint, then
+rechecks references. The tables that own blobs are listed once, in
+[`internal/store/blobs.go`](../internal/store/blobs.go); collection, orphan
+discovery, backup, and backend migration all derive from that list. This preserves content across rollback after power loss and
 allows in-flight requests to finish. Failed deletions stay queued for retry.
 The collector runs every five minutes and during janitor passes; janitor handles
-object expiry, trash/link retention, and orphan discovery. Backup and janitor
+object expiry, trash/version/link retention, and orphan discovery. Backup and janitor
 leases renew during long work; losing a lease cancels the operation.
 
 ## R2/S3 backend and capacity
@@ -97,7 +101,7 @@ presigned uploads and hybrid delivery are not implemented.
 `velad backup DEST_DIR` requires an absent or empty destination. It uses
 `VACUUM INTO` for a SQLite snapshot and a renewable backup lease to prevent
 content collection throughout the operation. Filesystem backups include every
-referenced live/trash blob, using hard links or copies across filesystems.
+referenced live, trash, and version blob, using hard links or copies across filesystems.
 Sizes are checked; `--verify` additionally checks SHA-256. Missing or damaged
 blobs fail the backup, and partial output is removed. Protect backups: they
 contain signing keys and private data; the destination is made 0700.
@@ -116,9 +120,18 @@ Implementation and failure tests live in
 [`internal/velad/maintenance.go`](../internal/velad/maintenance.go) and
 [`backup_test.go`](../internal/velad/backup_test.go).
 
+## Upgrades and rollback
+
+Embedded migrations run when any `velad` command opens the database, each in its
+own transaction. They cannot be undone: a `velad` that knows fewer migrations
+refuses to open a newer database (`database schema version N is newer than this
+binary supports`) and changes nothing. Take a `velad backup` before upgrading;
+rolling back means stopping Vela and restoring that backup with the older
+binary, which loses everything written after the upgrade.
+
 ## Backend migration invariants
 
-`velad storage migrate --from fs|r2 --to fs|r2` copies referenced live/trash
+`velad storage migrate --from fs|r2 --to fs|r2` copies referenced live, trash, and version
 contents while preserving IDs and SQLite metadata. The backup lease pins contents
 and excludes other migrations/backups; it does **not** block uploads or metadata
 writes. Operators must quiesce writes throughout migration and switching.

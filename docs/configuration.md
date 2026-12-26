@@ -22,6 +22,8 @@ and credentials are environment-only; use `velad serve --help` for core flags.
 | `VELA_LINK_MAX_TTL` | `30d` | Maximum signed-link lifetime |
 | `VELA_LINK_RETENTION` | `7d` | Retention of expired/revoked link records |
 | `VELA_TRASH_RETENTION` | `14d` | Retention of deleted objects |
+| `VELA_VERSION_LIMIT` | `50` | [Previous versions](SPEC-versions.md) kept per file: a number, `unlimited`, or `off` |
+| `VELA_VERSION_RETENTION` | `14d` | Retention of a previous version, counted from its replacement |
 | `VELA_JANITOR_INTERVAL` | `24h` | Janitor interval; at least one minute |
 | `VELA_ROOT_INDEX` | `on` | Default root index: `on` or `off`; an explicit root DB rule overrides it |
 | `VELA_SITE_TITLE` | `Vela` | Public index title |

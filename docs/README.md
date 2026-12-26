@@ -27,6 +27,7 @@ original text: some initial proposals were deliberately superseded.
 decisions. [SPEC-web.md](SPEC-web.md) describes the optional read-only web sign-in.
 [SPEC-symlinks.md](SPEC-symlinks.md) describes symlinks to files by ID.
 [SPEC-edits.md](SPEC-edits.md) describes server-side text edits.
+[SPEC-versions.md](SPEC-versions.md) describes the previous versions of files.
 [OSS-AUDIT.md](OSS-AUDIT.md) is a dated preparation report, not a current release
 or deployment status page. Release changes belong in [CHANGELOG.md](../CHANGELOG.md).
 
