@@ -126,11 +126,7 @@ func (t *Tx) InsertTrash(ctx context.Context, e domain.TrashEntry) error {
 	if e.DeletedBy != "" {
 		by = sql.NullString{String: e.DeletedBy, Valid: true}
 	}
-	// The counter row is updated in the same transaction, which the single
-	// writer serializes, so sequence numbers are strictly increasing.
-	var seq int64
-	err = t.tx.QueryRowContext(ctx, `INSERT INTO counters (name, value) VALUES ('trash', 1)
-		ON CONFLICT (name) DO UPDATE SET value = value + 1 RETURNING value`).Scan(&seq)
+	seq, err := t.nextCounter(ctx, "trash")
 	if err != nil {
 		return fmt.Errorf("number trash entry: %w", err)
 	}
@@ -140,6 +136,16 @@ func (t *Tx) InsertTrash(ctx context.Context, e domain.TrashEntry) error {
 		return fmt.Errorf("insert trash entry: %w", mapErr(err))
 	}
 	return nil
+}
+
+// nextCounter increments a named counter. The row is updated in the same
+// transaction, which the single writer serializes, so the numbers are
+// strictly increasing.
+func (t *Tx) nextCounter(ctx context.Context, name string) (int64, error) {
+	var n int64
+	err := t.tx.QueryRowContext(ctx, `INSERT INTO counters (name, value) VALUES (?, 1)
+		ON CONFLICT (name) DO UPDATE SET value = value + 1 RETURNING value`, name).Scan(&n)
+	return n, err
 }
 
 // DeleteTrash removes a trash entry.

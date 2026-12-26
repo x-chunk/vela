@@ -270,21 +270,6 @@ func (q reads) DirStats(ctx context.Context, prefix string, now time.Time) (int,
 	return n, fromMS(latest.Int64), nil
 }
 
-// BlobReferenced reports whether a live or trashed object uses blobID.
-// Symlinks have a NULL blob_id, which never equals anything.
-func (q reads) BlobReferenced(ctx context.Context, blobID string) (bool, error) {
-	var one int
-	err := q.db.QueryRowContext(ctx, `SELECT 1 FROM objects WHERE blob_id = ?
-		UNION ALL SELECT 1 FROM trash WHERE blob_id = ? LIMIT 1`, blobID, blobID).Scan(&one)
-	if err == sql.ErrNoRows {
-		return false, nil
-	}
-	if err != nil {
-		return false, fmt.Errorf("check blob reference: %w", err)
-	}
-	return true, nil
-}
-
 // ListObjects returns one page of a listing.
 //
 // Recursive listings are a plain range scan. Non-recursive listings must also

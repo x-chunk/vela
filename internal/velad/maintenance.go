@@ -18,7 +18,6 @@ import (
 	"github.com/spf13/cobra"
 
 	"go.xchunk.org/vela/api"
-	"go.xchunk.org/vela/internal/domain"
 	"go.xchunk.org/vela/internal/service"
 	"go.xchunk.org/vela/internal/store"
 	"go.xchunk.org/vela/internal/wire"
@@ -226,32 +225,20 @@ func checkBlob(path string, ref blobRef, full bool) error {
 	return nil
 }
 
-// referencedBlobs lists every blob the snapshot references, by objects and
-// by trash entries, with the expected size and digest.
+// referencedBlobs lists every blob the snapshot references (by objects,
+// trash entries and previous versions) with the expected size and digest,
+// and counts the objects.
 func referencedBlobs(ctx context.Context, s *store.Store) (map[string]blobRef, int, error) {
-	objs, err := s.ObjectsUnder(ctx, "")
+	list, err := s.BlobRefs(ctx)
 	if err != nil {
 		return nil, 0, err
 	}
-	trash, err := s.ListTrash(ctx, domain.TrashQuery{})
-	if err != nil {
-		return nil, 0, err
+	refs := make(map[string]blobRef, len(list))
+	for _, r := range list {
+		refs[r.BlobID] = blobRef{path: r.Label, size: r.Size, sha256: r.SHA256}
 	}
-	refs := make(map[string]blobRef, len(objs)+len(trash))
-	// Symlinks own no blob; the file they refer to is listed on its own.
-	for _, o := range objs {
-		if o.IsSymlink() {
-			continue
-		}
-		refs[o.BlobID] = blobRef{path: o.Path, size: o.Size, sha256: o.SHA256}
-	}
-	for _, e := range trash {
-		if e.Object.IsSymlink() {
-			continue
-		}
-		refs[e.Object.BlobID] = blobRef{path: e.Object.Path + " (in the trash)", size: e.Object.Size, sha256: e.Object.SHA256}
-	}
-	return refs, len(objs) + len(trash), nil
+	objects, err := s.CountObjects(ctx)
+	return refs, objects, err
 }
 
 func copyFile(src, dst string) (err error) {

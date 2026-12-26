@@ -136,6 +136,32 @@ type TrashEntry struct {
 	Seq int64
 }
 
+// Version is content a file had before it was replaced. It owns its blob and
+// belongs to the file by ID, wherever the file is.
+type Version struct {
+	ID          string
+	ObjectID    string
+	BlobID      string
+	Size        int64
+	SHA256      string
+	ContentType string
+	ReplacedAt  time.Time
+	// ReplacedBy is the ID of the API key that replaced the content.
+	ReplacedBy string
+	// Seq orders versions by replacement, strictly, even within one
+	// millisecond; the store assigns it.
+	Seq int64
+}
+
+// BlobRef is a blob that some row owns, with what it must contain.
+type BlobRef struct {
+	BlobID string
+	Size   int64
+	SHA256 string
+	// Label names the owner in maintenance reports.
+	Label string
+}
+
 // Link is a signed link record.
 type Link struct {
 	ID           string
