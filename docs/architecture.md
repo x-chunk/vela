@@ -87,6 +87,12 @@ and liveness in SQL. Access rules live in `internal/service/symlinks.go`:
 Delivery substitutes the target's blob, digest and content type, and keeps the
 symlink's name, disposition and directory policies.
 
+A directory exists while an object path runs through it. An [explicitly created
+one](SPEC-folders.md) contains a placeholder, an empty private object with a
+flag of its own. `internal/store` hides placeholders from lookups, listings, and
+counts by default, so other code does not see them; only the structural checks and
+the operations on whole trees, both in `internal/service`, take them into account.
+
 API keys and HMAC signing keys have separate lifecycles. API key creation prints
 the secret once; the database stores its hash. `velad signing rotate` retires
 older signing keys while preserving their links until expiry. `--revoke-all`
@@ -108,6 +114,7 @@ accept HEAD. Routing lives in [`internal/server/api.go`](../internal/server/api.
 | GET / POST | `/objects` | List metadata / create from inline content |
 | GET / PATCH / DELETE | `/objects/{path...}` | Stat / merge patch / delete |
 | GET / PUT | `/content/{path...}` | Download / streaming upload |
+| GET / PUT / DELETE | `/folders/{path...}` | Describe / create / remove an empty directory |
 | GET / POST | `/uploads` | List / open resumable uploads |
 | GET / DELETE | `/uploads/{id}` | State / abort |
 | PUT | `/uploads/{id}/parts/{number}` | Store one part |

@@ -31,6 +31,7 @@ decisions. [SPEC-web.md](SPEC-web.md) describes the optional read-only web sign-
 [SPEC-replace.md](SPEC-replace.md) describes moves that replace content.
 [SPEC-modified-at.md](SPEC-modified-at.md) describes modification times set by clients.
 [SPEC-uploads.md](SPEC-uploads.md) describes resumable uploads.
+[SPEC-folders.md](SPEC-folders.md) describes empty directories.
 [OSS-AUDIT.md](OSS-AUDIT.md) is a dated preparation report, not a current release
 or deployment status page. Release changes belong in [CHANGELOG.md](../CHANGELOG.md).
 
