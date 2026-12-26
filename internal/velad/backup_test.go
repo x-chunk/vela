@@ -32,7 +32,7 @@ func newBackupEnv(t *testing.T) *backupEnv {
 	clk := clock.NewFake(time.Now())
 	svc, err := wire.NewService(st, clk, nil, service.Options{
 		PublicURL: "http://x", MaxUpload: 1 << 20, MaxCreate: 1 << 10,
-		LinkDefaultTTL: time.Hour, LinkMaxTTL: time.Hour, TrashRetention: time.Hour,
+		LinkDefaultTTL: time.Hour, LinkMaxTTL: time.Hour, TrashRetention: time.Hour, VersionLimit: 1,
 		DefaultVisibility: api.Public, BlobGrace: time.Second,
 	})
 	if err != nil {
@@ -57,10 +57,15 @@ func TestBackupPinsBlobs(t *testing.T) {
 	e := newBackupEnv(t)
 	e.put(t, "doc.txt", "version one")
 	e.put(t, "gone.txt", "purged during the backup")
+	// The backup must contain the previous version, although the overwrite
+	// below pushes it out of the history while the backup runs.
+	e.put(t, "history.txt", "old version")
+	e.put(t, "history.txt", "current")
 
 	collected := -1
 	backupAfterSnapshot = func() {
 		e.put(t, "doc.txt", "version two")
+		e.put(t, "history.txt", "newer")
 		if _, err := e.svc.Delete(ctx, e.admin, service.DeleteParams{Path: "gone.txt", Purge: true}); err != nil {
 			t.Error(err)
 		}
@@ -81,7 +86,7 @@ func TestBackupPinsBlobs(t *testing.T) {
 	if collected != 0 {
 		t.Fatalf("collector deleted %d blob(s) while the backup was running", collected)
 	}
-	if res.objects != 2 || res.blobs != 2 {
+	if res.objects != 3 || res.blobs != 4 {
 		t.Fatalf("backup result = %+v", res)
 	}
 
@@ -104,8 +109,16 @@ func TestBackupPinsBlobs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for path, want := range map[string]string{"doc.txt": "version one", "gone.txt": "purged during the backup"} {
+	history, err := rsvc.ListVersions(ctx, e.admin, service.VersionParams{Path: "history.txt"})
+	if err != nil || len(history.Versions) != 1 {
+		t.Fatalf("restored history = %+v, %v", history, err)
+	}
+	version := history.Versions[0].ID
+	for path, want := range map[string]string{"doc.txt": "version one", "gone.txt": "purged during the backup", "history.txt": "current", version: "old version"} {
 		c, err := rsvc.Download(ctx, e.admin, path)
+		if path == version {
+			c, err = rsvc.DownloadVersion(ctx, e.admin, version)
+		}
 		if err != nil {
 			t.Fatalf("restored %s: %v", path, err)
 		}
@@ -121,7 +134,8 @@ func TestBackupPinsBlobs(t *testing.T) {
 		}
 	}
 
-	// After the backup the pin is released and the collector catches up.
+	// After the backup the pin is released and the collector catches up:
+	// "gone.txt" and the version that fell out of the history are deleted.
 	e.clock.Advance(2 * time.Second)
 	if n, err := e.svc.CollectBlobs(ctx); err != nil || n != 2 {
 		t.Fatalf("collection after the backup = %d, %v", n, err)
@@ -143,10 +157,30 @@ func TestBackupFailsOnMissingBlob(t *testing.T) {
 	if entries, _ := os.ReadDir(dest); len(entries) != 0 {
 		t.Fatalf("failed backup left files behind: %v", entries)
 	}
-	// A second backup is not blocked by a stale lock.
+	// A second backup is not blocked by a stale lock. The damaged content is
+	// a version now, which the backup still insists on; purging it helps.
 	e.put(t, "doc.txt", "fixed")
+	if _, err := e.svc.PurgeVersions(ctx, e.admin, "doc.txt"); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := backup(ctx, e.svc, e.st, dest, true); err != nil {
 		t.Fatalf("backup after the failure: %v", err)
+	}
+}
+
+// TestBackupFailsOnMissingVersionBlob: lost history is reported like lost
+// current content, naming the file.
+func TestBackupFailsOnMissingVersionBlob(t *testing.T) {
+	ctx := context.Background()
+	e := newBackupEnv(t)
+	e.put(t, "doc.txt", "old")
+	c, _ := e.svc.Download(ctx, e.admin, "doc.txt")
+	e.put(t, "doc.txt", "new")
+	if err := os.Remove(filepath.Join(e.st.Blobs.Dir(), filepath.FromSlash(c.BlobPath))); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := backup(ctx, e.svc, e.st, filepath.Join(t.TempDir(), "b"), false); err == nil || !strings.Contains(err.Error(), "doc.txt (version ") {
+		t.Fatalf("backup with a missing version = %v", err)
 	}
 }
 

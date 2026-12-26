@@ -119,6 +119,35 @@ func TestS3MigrationRoundtrip(t *testing.T) {
 	}
 }
 
+// TestMigrationCopiesVersions covers the references that the migration takes
+// from the database, without a bucket: previous versions of live and trashed
+// files move with the rest.
+func TestMigrationCopiesVersions(t *testing.T) {
+	ctx := context.Background()
+	e := newBackupEnv(t)
+	for _, path := range []string{"live.txt", "trashed.txt"} {
+		e.put(t, path, path+" old")
+		e.put(t, path, path+" new")
+	}
+	if _, err := e.svc.Delete(ctx, e.admin, service.DeleteParams{Path: "trashed.txt"}); err != nil {
+		t.Fatal(err)
+	}
+	refs, count, err := referencedBlobs(ctx, e.st.DB)
+	if err != nil || count != 2 || len(refs) != 4 {
+		t.Fatalf("references = %+v, %d, %v", refs, count, err)
+	}
+	target := localBackend(t)
+	result, err := migrateBlobs(ctx, e.st.Backend, target, refs, false, true, io.Discard)
+	if err != nil || result.copied != 4 || result.deleted != 4 {
+		t.Fatal(result, err)
+	}
+	for id, ref := range refs {
+		if err := verifyStoredBlob(ctx, target, id, ref); err != nil {
+			t.Errorf("%s: %v", ref.path, err)
+		}
+	}
+}
+
 func TestStorageCommandMigratesLiveAndTrash(t *testing.T) {
 	cfg := testutil.S3Config(t)
 	vars := newEnv(t)
@@ -138,11 +167,17 @@ func TestStorageCommandMigratesLiveAndTrash(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	svc, err := wire.NewService(st, nil, nil, migrationOptions(loaded))
+	opts := migrationOptions(loaded)
+	opts.VersionLimit = loaded.VersionLimit
+	svc, err := wire.NewService(st, nil, nil, opts)
 	if err != nil {
 		t.Fatal(err)
 	}
 	principal := service.Principal{KeyID: "admin", Scope: api.ScopeAdmin}
+	// The second upload of live.txt leaves a previous version behind.
+	if _, _, err := svc.Upload(ctx, principal, service.UploadInput{Path: "live.txt", Body: strings.NewReader("previous"), ContentLength: -1}); err != nil {
+		t.Fatal(err)
+	}
 	for _, path := range []string{"live.txt", "trashed.txt"} {
 		_, _, err := svc.Upload(ctx, principal, service.UploadInput{Path: path, Body: strings.NewReader(path), ContentLength: -1})
 		if err != nil {
@@ -153,8 +188,8 @@ func TestStorageCommandMigratesLiveAndTrash(t *testing.T) {
 		t.Fatal(err)
 	}
 	refs, count, err := referencedBlobs(ctx, st.DB)
-	if err != nil || count != 2 {
-		t.Fatal(count, err)
+	if err != nil || count != 2 || len(refs) != 3 {
+		t.Fatal(count, refs, err)
 	}
 
 	for _, args := range [][]string{
