@@ -305,6 +305,13 @@ func (s *Server) handleUpload(w http.ResponseWriter, r *http.Request, p service.
 			in.ExpiresAt = api.Some(t)
 		}
 	}
+	if v, ok := headerValue(h, api.HeaderModifiedAt); ok {
+		t, err := api.ParseModifiedAt(v)
+		if err != nil {
+			return requestError(service.ErrInvalidRequest, api.HeaderModifiedAt+": "+err.Error())
+		}
+		in.ModifiedAt = &t
+	}
 	if v, ok := headerValue(h, api.HeaderSHA256); ok {
 		v = strings.ToLower(strings.TrimSpace(v))
 		if b, err := hex.DecodeString(v); err != nil || len(b) != 32 {

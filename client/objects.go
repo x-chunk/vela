@@ -147,6 +147,10 @@ type UploadOptions struct {
 	Tags        []string
 	Disposition api.Disposition
 	ExpiresAt   *time.Time
+	// ModifiedAt is when the content changed, for example the mtime of the
+	// uploaded file; nil means the time of the upload. Servers without
+	// features.modified_at ignore it.
+	ModifiedAt *time.Time
 	// ClearExpiry removes an existing expiry.
 	ClearExpiry bool
 	// SHA256 is the expected hex digest; the server rejects a mismatch.
@@ -190,6 +194,9 @@ func (c *Client) Upload(ctx context.Context, path string, body io.Reader, opts U
 		h.Set(api.HeaderExpiresAt, api.ExpiresNone)
 	case opts.ExpiresAt != nil:
 		h.Set(api.HeaderExpiresAt, opts.ExpiresAt.UTC().Format(time.RFC3339))
+	}
+	if opts.ModifiedAt != nil {
+		h.Set(api.HeaderModifiedAt, api.FormatModifiedAt(*opts.ModifiedAt))
 	}
 	if opts.SHA256 != "" {
 		h.Set(api.HeaderSHA256, opts.SHA256)
