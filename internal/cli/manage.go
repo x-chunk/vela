@@ -597,10 +597,10 @@ func (a *App) rmBroken(cmd *cobra.Command, dirs []string, recursive, purge, yes 
 
 func (a *App) metaCommand() *cobra.Command {
 	var (
-		title, description, contentType, disposition, expires string
-		tags, untags                                          []string
-		recursive                                             bool
-		byTag                                                 tagFlags
+		title, description, contentType, disposition, expires, modified string
+		tags, untags                                                    []string
+		recursive                                                       bool
+		byTag                                                           tagFlags
 	)
 	cmd := &cobra.Command{
 		Use:   "meta PATH... [flags]",
@@ -667,6 +667,16 @@ func (a *App) metaCommand() *cobra.Command {
 					base.ExpiresAt = api.Some(*t)
 				}
 			}
+			if changed("modified") {
+				t := a.Now()
+				if modified != "now" {
+					var err error
+					if t, err = api.ParseModifiedAt(modified); err != nil {
+						return usageError(err)
+					}
+				}
+				base.ModifiedAt = api.Some(t)
+			}
 			add, err := api.NormalizeTags(tags)
 			if err != nil {
 				return usageError(err)
@@ -693,6 +703,11 @@ func (a *App) metaCommand() *cobra.Command {
 			}
 			ctx, cancel := a.ctx(cmd)
 			defer cancel()
+			if changed("modified") {
+				if _, err := requireFeature(ctx, c, func(f api.Features) bool { return f.ModifiedAt }, "modification times"); err != nil {
+					return err
+				}
+			}
 			if many {
 				targets, err := a.batchTargets(ctx, c, args, true, &byTag)
 				if err != nil {
@@ -746,6 +761,7 @@ func (a *App) metaCommand() *cobra.Command {
 	f.StringVar(&contentType, "content-type", "", "set the MIME type")
 	f.StringVar(&disposition, "disposition", "", "inline or attachment")
 	f.StringVar(&expires, "expires", "", "expire after a duration (7d), at an RFC 3339 time, or none")
+	f.StringVar(&modified, "modified", "", "set the modification time of the content: an RFC 3339 time, or now")
 	f.BoolVarP(&recursive, "recursive", "r", false, "apply to several paths and everything below directories")
 	byTag.register(cmd)
 	return cmd
@@ -773,6 +789,9 @@ func dropUnchanged(patch api.ObjectPatch, o api.Object) api.ObjectPatch {
 	}
 	if patch.Tags.HasValue() && slices.Equal(patch.Tags.Value, o.Tags) {
 		patch.Tags = api.Optional[[]string]{}
+	}
+	if patch.ModifiedAt.HasValue() && patch.ModifiedAt.Value.Equal(o.ModifiedAt) {
+		patch.ModifiedAt = api.Optional[time.Time]{}
 	}
 	switch {
 	case patch.ExpiresAt.Null && o.ExpiresAt == nil,

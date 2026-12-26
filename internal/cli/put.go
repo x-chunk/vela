@@ -296,6 +296,13 @@ func (a *App) uploadOne(ctx context.Context, c *client.Client, it putItem, md me
 			return nil, err
 		}
 		defer func() { _ = f.Close() }()
+		fi, err := f.Stat()
+		if err != nil {
+			return nil, err
+		}
+		// Servers that do not know modification times ignore this.
+		modified := fi.ModTime()
+		opts.ModifiedAt = &modified
 		// Hash first, then stream: the file can be read twice, and sending
 		// the digest lets the server reject a corrupted transfer before the
 		// object becomes visible.

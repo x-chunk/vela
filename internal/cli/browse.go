@@ -280,6 +280,10 @@ func (a *App) printObject(ctx context.Context, c *client.Client, o *api.Object) 
 			expires += " (expired; moves to the trash on the next cleanup)"
 		}
 	}
+	modified := "-" // a server without modification times
+	if !o.ModifiedAt.IsZero() {
+		modified = output.Time(o.ModifiedAt)
+	}
 	p.KeyValues([]output.KV{
 		{Key: "Path", Value: o.Path},
 		{Key: "URL", Value: url},
@@ -292,6 +296,7 @@ func (a *App) printObject(ctx context.Context, c *client.Client, o *api.Object) 
 		{Key: "Tags", Value: dashIfEmpty(strings.Join(o.Tags, ", "))},
 		{Key: "Created", Value: output.Time(o.CreatedAt)},
 		{Key: "Updated", Value: output.Time(o.UpdatedAt)},
+		{Key: "Modified", Value: modified},
 		{Key: "Expires", Value: expires},
 		{Key: "Revision", Value: fmt.Sprint(o.Revision)},
 		{Key: "SHA-256", Value: o.SHA256},
