@@ -159,6 +159,9 @@ type UploadOptions struct {
 	CreateOnly bool
 	// IfRevision, when non-zero, only overwrites that revision.
 	IfRevision int64
+	// ClientRef labels the session of StartUpload, so that the caller can
+	// find it again with ListUploads; Upload ignores it.
+	ClientRef string
 }
 
 // Upload streams body to path. It reports whether a new object was created.
