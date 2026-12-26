@@ -32,7 +32,7 @@ func remotePrefix(raw string) (string, error) {
 }
 
 func (a *App) lsCommand() *cobra.Command {
-	var recursive, long, broken bool
+	var recursive, long, broken, placeholders bool
 	var visibility []string
 	var kind, target string
 	var byTag tagFlags
@@ -89,7 +89,7 @@ func (a *App) lsCommand() *cobra.Command {
 			ctx, cancel := a.ctx(cmd)
 			defer cancel()
 			l, err := c.ListAll(ctx, client.ListOptions{
-				Prefix: prefix, Recursive: recursive, Visibility: vis, Kind: k, Broken: broken, Target: target, Tags: tags, Limit: 1000,
+				Prefix: prefix, Recursive: recursive, Visibility: vis, Kind: k, Broken: broken, Target: target, Tags: tags, IncludePlaceholders: placeholders, Limit: 1000,
 			})
 			if err != nil {
 				return err
@@ -133,6 +133,7 @@ func (a *App) lsCommand() *cobra.Command {
 	cmd.Flags().StringVar(&kind, "type", "", "only show files or symlinks (file, symlink)")
 	cmd.Flags().BoolVar(&broken, "broken", false, "only show broken symlinks")
 	cmd.Flags().StringVar(&target, "target", "", "only show symlinks to this file")
+	cmd.Flags().BoolVar(&placeholders, "placeholders", false, "also show the hidden objects that keep empty directories")
 	byTag.register(cmd)
 	return cmd
 }
@@ -258,7 +259,7 @@ func (a *App) notFoundHint(ctx context.Context, c *client.Client, err error, pat
 	if !api.IsCode(err, api.CodeNotFound) {
 		return err
 	}
-	if l, lerr := c.List(ctx, client.ListOptions{Prefix: path + "/", Limit: 1}); lerr == nil && (len(l.Dirs) > 0 || len(l.Objects) > 0) {
+	if l, lerr := c.List(ctx, client.ListOptions{Prefix: path + "/", Limit: 1}); lerr == nil && (l.Exists || len(l.Dirs) > 0 || len(l.Objects) > 0) {
 		return withHint(err, fmt.Sprintf("%s/ is a directory; use \"vela ls %s/\"", path, path))
 	}
 	return err

@@ -434,6 +434,8 @@ func (a *App) rmCommand() *cobra.Command {
 				}
 				results = append(results, res)
 				switch {
+				case res.Deleted == 0:
+					a.printer.Printf("Removed %s (empty directories only)\n", p)
 				case purge:
 					a.printer.Printf("Deleted %s permanently (%d object(s))\n", p, res.Deleted)
 				default:
