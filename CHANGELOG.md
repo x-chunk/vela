@@ -2,6 +2,52 @@
 
 ## Unreleased
 
+## v0.12.0 — 2026-12-26
+
+### Added
+
+- Overwritten content is kept as a previous version of the file, for 14 days
+  and up to 50 versions per file (`VELA_VERSION_RETENTION`,
+  `VELA_VERSION_LIMIT`: a number, `unlimited` or `off`). `vela versions ls`,
+  `get`, `restore` and `purge`, and `/api/v1/versions`, list, download, bring
+  back and delete them. A restore changes only the content, so links and
+  metadata stay, and can be undone. Versions follow the file through renames
+  and the trash, and only the authenticated API knows them.
+- `vela mv --replace FROM TO` and `replace` in `POST /api/v1/move` give the
+  content of one file to an existing other one, which keeps its ID, links and
+  metadata: what editors need that save by renaming a temporary file.
+  `from_revision` and `to_revision` make moves of single files conditional.
+- `modified_at` on objects: the modification time told by the client, in
+  milliseconds. `vela put` sends the time of the file, `vela meta --modified`
+  changes it. `updated_at`, caching and the index are unaffected.
+- Resumable uploads (`/api/v1/uploads`) on both storage backends. `vela put`
+  sends files of 32 MiB and more in parts, outlasts short outages, and
+  continues an interrupted upload when the command is repeated. `vela uploads`
+  lists and discards unfinished ones. New settings `VELA_UPLOAD_PART_SIZE`,
+  `VELA_UPLOAD_SESSION_TTL` and `VELA_MAX_UPLOAD_SESSIONS`.
+- Empty directories: `vela mkdir`, `vela rmdir` and `/api/v1/folders`. A
+  directory created this way stays when its last file is gone. Listings report
+  `exists`, and `include_placeholders` shows the hidden objects that keep
+  empty directories. Anonymous visitors do not see them.
+- The Go client covers all of this; `features` and `limits` in
+  `/api/v1/info` announce it. The CLI explains what an older server lacks.
+
+### Changed
+
+- The janitor no longer aborts multipart uploads that belong to a live
+  session, however old they are.
+
+### Upgrading
+
+- The database is migrated to schema version 10 on the first start. v0.11.1
+  refuses to open it afterwards, so take a `velad backup` with the old version
+  first; it is the only way back, and loses what was written since.
+- Overwritten files now take up space until their versions expire.
+- With R2, raise a bucket rule that aborts incomplete multipart uploads after
+  one day to seven days, the maximum age of a resumable upload.
+- Unfinished resumable uploads are not part of backups and do not survive a
+  switch of the storage backend.
+
 ## v0.11.1 — 2026-12-21
 
 ### Fixed
