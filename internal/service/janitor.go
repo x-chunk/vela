@@ -87,13 +87,13 @@ func (s *Service) RunJanitor(ctx context.Context) (JanitorReport, error) {
 		{"blob_gc", func(ctx context.Context, _ time.Time) (int, error) { return s.CollectBlobs(ctx) }},
 	}
 	if cleaner, ok := s.blobs.(interface {
-		CleanMultipart(context.Context, time.Time) (int, error)
+		CleanParts(context.Context, time.Time, func(string) bool) (int, error)
 	}); ok {
 		tasks = append(tasks, struct {
 			name string
 			run  func(context.Context, time.Time) (int, error)
 		}{"multipart_uploads", func(ctx context.Context, now time.Time) (int, error) {
-			return cleaner.CleanMultipart(ctx, now.Add(-24*time.Hour))
+			return cleaner.CleanParts(ctx, now.Add(-24*time.Hour), func(string) bool { return false })
 		}})
 	}
 	var report JanitorReport

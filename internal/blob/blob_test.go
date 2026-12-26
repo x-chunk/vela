@@ -64,7 +64,10 @@ func TestCommitOpenDelete(t *testing.T) {
 	if got := mode(t, filepath.Join(dir, "tmp")); got != 0o700 {
 		t.Errorf("tmp mode = %o, want 700", got)
 	}
-	entries, _ := os.ReadDir(filepath.Join(dir, "tmp"))
+	if got := mode(t, filepath.Join(dir, "tmp", "parts")); got != 0o700 {
+		t.Errorf("tmp/parts mode = %o, want 700", got)
+	}
+	entries, _ := filepath.Glob(filepath.Join(dir, "tmp", tmpPattern))
 	if len(entries) != 0 {
 		t.Errorf("tmp not empty after commit: %v", entries)
 	}
@@ -107,7 +110,7 @@ func TestAbortRemovesTmp(t *testing.T) {
 	}
 	_, _ = io.WriteString(p, "partial")
 	p.Abort()
-	entries, _ := os.ReadDir(filepath.Join(dir, "tmp"))
+	entries, _ := filepath.Glob(filepath.Join(dir, "tmp", tmpPattern))
 	if len(entries) != 0 {
 		t.Fatalf("tmp not empty after abort: %v", entries)
 	}
@@ -147,7 +150,7 @@ func TestCleanTmp(t *testing.T) {
 	if err != nil || n != 1 {
 		t.Fatalf("CleanTmp = %d, %v", n, err)
 	}
-	entries, _ := os.ReadDir(filepath.Join(dir, "tmp"))
+	entries, _ := filepath.Glob(filepath.Join(dir, "tmp", tmpPattern))
 	if len(entries) != 1 {
 		t.Fatalf("tmp entries = %v", entries)
 	}

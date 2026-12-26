@@ -277,36 +277,6 @@ func (s *Store) Check(ctx context.Context) error {
 // CleanTmp is a no-op: uploads never use the local temporary directory.
 func (*Store) CleanTmp(time.Time) (int, error) { return 0, nil }
 
-// CleanMultipart aborts abandoned uploads with pagination under the managed prefix.
-func (s *Store) CleanMultipart(ctx context.Context, cutoff time.Time) (int, error) {
-	in := &s3.ListMultipartUploadsInput{Bucket: aws.String(s.cfg.Bucket), Prefix: aws.String(s.cfg.Prefix)}
-	total := 0
-	for {
-		page, err := s.client.ListMultipartUploads(ctx, in)
-		if err != nil {
-			return total, safeError("list multipart uploads", err)
-		}
-		for _, upload := range page.Uploads {
-			key := aws.ToString(upload.Key)
-			id := key[strings.LastIndex(key, "/")+1:]
-			canonical, keyErr := s.key(id)
-			if keyErr != nil || canonical != key || upload.Initiated == nil || !upload.Initiated.Before(cutoff) {
-				continue
-			}
-			_, err := s.client.AbortMultipartUpload(ctx, &s3.AbortMultipartUploadInput{Bucket: in.Bucket, Key: upload.Key, UploadId: upload.UploadId})
-			if err != nil {
-				return total, safeError("abort multipart upload", err)
-			}
-			total++
-		}
-		if !aws.ToBool(page.IsTruncated) {
-			return total, nil
-		}
-		in.KeyMarker = page.NextKeyMarker
-		in.UploadIdMarker = page.NextUploadIdMarker
-	}
-}
-
 // ContentURL optionally presigns a GET with the response policy chosen by Go.
 // ttl caps the grant at the remaining lifetime of an object or Vela signed link.
 func (s *Store) ContentURL(ctx context.Context, id, contentType, disposition, cache string, ttl time.Duration) (string, error) {

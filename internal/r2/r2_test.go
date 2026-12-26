@@ -32,7 +32,7 @@ func TestS3Contract(t *testing.T) {
 	if endpoint == "" {
 		t.Skip("set VELA_TEST_S3_ENDPOINT to run the shared contract against MinIO")
 	}
-	blobtest.Run(t, func(t *testing.T) content.Store {
+	newStore := func(t *testing.T) *Store {
 		cfg := testConfig(endpoint, "vela-"+ids.NewULID(nil).New())
 		s, err := New(cfg)
 		if err != nil {
@@ -53,6 +53,12 @@ func TestS3Contract(t *testing.T) {
 			_, _ = s.client.DeleteBucket(context.Background(), &s3.DeleteBucketInput{Bucket: aws.String(cfg.Bucket)})
 		})
 		return s
+	}
+	blobtest.Run(t, func(t *testing.T) content.Store { return newStore(t) })
+	t.Run("parts", func(t *testing.T) {
+		// MinIO lists incomplete uploads only for a complete object key, not
+		// for a prefix as S3 and R2 do. TestMultipartJanitor* cover cleanup.
+		blobtest.RunParts(t, false, func(t *testing.T) blobtest.PartsStore { return newStore(t) })
 	})
 }
 
@@ -230,9 +236,38 @@ func TestMultipartJanitorPagination(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	n, err := s.CleanMultipart(context.Background(), time.Now().Add(-24*time.Hour))
+	n, err := s.CleanParts(context.Background(), time.Now().Add(-24*time.Hour), func(string) bool { return false })
 	if err != nil || n != 1 || pages != 2 || aborts != 1 {
 		t.Fatalf("janitor: %d %v pages=%d aborts=%d", n, err, pages, aborts)
+	}
+}
+
+// TestMultipartJanitorKeepsLiveSessions: a resumable upload may be older than
+// the age at which abandoned multipart uploads are aborted.
+func TestMultipartJanitorKeepsLiveSessions(t *testing.T) {
+	live, dead := ids.NewULID(nil).New(), ids.NewULID(nil).New()
+	var aborted []string
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == "DELETE" {
+			aborted = append(aborted, r.URL.Query().Get("uploadId"))
+			w.WriteHeader(204)
+			return
+		}
+		w.Header().Set("Content-Type", "application/xml")
+		_, _ = io.WriteString(w, `<ListMultipartUploadsResult><IsTruncated>false</IsTruncated>`)
+		for _, id := range []string{live, dead} {
+			_, _ = fmt.Fprintf(w, `<Upload><Key>blobs/%s/%s/%s</Key><UploadId>%s</UploadId><Initiated>2020-01-01T00:00:00Z</Initiated></Upload>`, id[22:24], id[24:], id, id)
+		}
+		_, _ = io.WriteString(w, `</ListMultipartUploadsResult>`)
+	}))
+	defer ts.Close()
+	s, err := New(testConfig(ts.URL, "test"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	n, err := s.CleanParts(context.Background(), time.Now().Add(-24*time.Hour), func(id string) bool { return id == live })
+	if err != nil || n != 1 || len(aborted) != 1 || aborted[0] != dead {
+		t.Fatalf("aborted %v (%d), %v; want only %s", aborted, n, err, dead)
 	}
 }
 

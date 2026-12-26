@@ -6,6 +6,7 @@ package wire
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -95,6 +96,14 @@ type r2WithTmp struct {
 }
 
 func (s r2WithTmp) CleanTmp(cutoff time.Time) (int, error) { return s.local.CleanTmp(cutoff) }
+
+// CleanParts also removes the staging files of uploads that were under way
+// when the backend was switched. None of them can continue in the bucket.
+func (s r2WithTmp) CleanParts(ctx context.Context, cutoff time.Time, keep func(string) bool) (int, error) {
+	local, localErr := blob.Backend{Store: s.local}.CleanParts(ctx, cutoff, func(string) bool { return false })
+	n, err := s.Store.CleanParts(ctx, cutoff, keep)
+	return local + n, errors.Join(localErr, err)
+}
 
 // NewService builds a service over opened storage.
 func NewService(st *Storage, clk clock.Clock, log *slog.Logger, opts service.Options) (*service.Service, error) {

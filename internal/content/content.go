@@ -18,6 +18,9 @@ var (
 	ErrNotFound         = errors.New("blob not found")
 	ErrTooLarge         = errors.New("blob exceeds size limit")
 	ErrChecksumMismatch = errors.New("blob checksum mismatch")
+	// ErrPartsLost means that the stored parts of an upload are gone or do
+	// not match what was acknowledged, so the upload cannot continue.
+	ErrPartsLost = errors.New("upload parts are gone")
 )
 
 // PutOptions bounds an upload and optionally verifies its digest.
@@ -49,6 +52,37 @@ type Store interface {
 	Delete(context.Context, string) error
 	Walk(context.Context, func(BlobInfo) error) error
 	Check(context.Context) error
+}
+
+// Part is a stored part of a blob that is still being uploaded.
+type Part struct {
+	Number int // from 1
+	Size   int64
+	// Token is the backend's receipt for the part.
+	Token string
+}
+
+// PartStore assembles a blob from parts that arrive in order, in separate
+// requests and possibly across restarts of the process. Until CompleteParts
+// succeeds, nothing is visible under the blob ID. The upload token returned
+// by BeginParts and the receipts of PutPart are kept by the caller.
+type PartStore interface {
+	// BeginParts prepares an upload of the blob id.
+	BeginParts(ctx context.Context, id string) (upload string, err error)
+	// PutPart stores a part that starts at offset and returns its receipt.
+	// The part is durable when PutPart returns. Storing a number again
+	// replaces it. All parts but the last must have the same size.
+	PutPart(ctx context.Context, id, upload string, number int, offset int64, data []byte) (token string, err error)
+	// CompleteParts publishes the blob of size bytes. Repeating it after a
+	// success, for example because the caller crashed before recording it,
+	// succeeds again.
+	CompleteParts(ctx context.Context, id, upload string, parts []Part, size int64) error
+	// AbortParts discards the parts; it does not remove a completed blob.
+	// Aborting an unknown upload is not an error.
+	AbortParts(ctx context.Context, id, upload string) error
+	// CleanParts discards uploads untouched since cutoff, except those of
+	// blobs that keep reports as still wanted.
+	CleanParts(ctx context.Context, cutoff time.Time, keep func(id string) bool) (int, error)
 }
 
 // Stream checks cancellation and size while hashing the consumed bytes.

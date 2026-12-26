@@ -11,6 +11,7 @@
 //	blobs/      0755  readable by nginx (www-data) for X-Accel-Redirect
 //	  ab/cd/ID  0644  shard dirs from the last four ID characters
 //	tmp/        0700  in-flight uploads, private to velad
+//	  parts/    0700  resumable uploads, one growing file each (parts.go)
 //
 // Permissions are set explicitly with chmod after creation instead of relying
 // on the process umask, which differs between hosts and container runtimes.
@@ -44,6 +45,7 @@ var ErrNotFound = content.ErrNotFound
 type Store struct {
 	blobsDir string
 	tmpDir   string
+	partsDir string
 }
 
 // Open prepares blobs/ and tmp/ under dataDir and verifies that both are on the
@@ -54,11 +56,14 @@ func Open(dataDir string) (*Store, error) {
 		blobsDir: filepath.Join(dataDir, "blobs"),
 		tmpDir:   filepath.Join(dataDir, "tmp"),
 	}
+	s.partsDir = filepath.Join(s.tmpDir, "parts")
 	if err := ensureDir(s.blobsDir, blobsDirMode); err != nil {
 		return nil, err
 	}
-	if err := ensureDir(s.tmpDir, tmpDirMode); err != nil {
-		return nil, err
+	for _, dir := range []string{s.tmpDir, s.partsDir} {
+		if err := ensureDir(dir, tmpDirMode); err != nil {
+			return nil, err
+		}
 	}
 	if err := s.probeRename(); err != nil {
 		return nil, err
@@ -189,16 +194,8 @@ func (p *Pending) Commit(id string) (err error) {
 		_ = p.f.Close()
 		return err
 	}
-	if err := p.f.Chmod(blobFileMode); err != nil {
-		_ = p.f.Close()
-		return fmt.Errorf("chmod blob: %w", err)
-	}
-	if err := syncFile(p.f); err != nil {
-		_ = p.f.Close()
-		return fmt.Errorf("fsync blob: %w", err)
-	}
-	if err := p.f.Close(); err != nil {
-		return fmt.Errorf("close blob: %w", err)
+	if err := finishFile(p.f); err != nil {
+		return err
 	}
 	if err := p.s.mkShard(id); err != nil {
 		return err
@@ -213,6 +210,23 @@ func (p *Pending) Commit(id string) (err error) {
 		return err
 	}
 	_ = os.Remove(tmpName) // An abandoned temporary link is safe for the janitor.
+	return nil
+}
+
+// finishFile gives a complete file its final mode, makes it durable and
+// closes it.
+func finishFile(f *os.File) error {
+	if err := f.Chmod(blobFileMode); err != nil {
+		_ = f.Close()
+		return fmt.Errorf("chmod blob: %w", err)
+	}
+	if err := syncFile(f); err != nil {
+		_ = f.Close()
+		return fmt.Errorf("fsync blob: %w", err)
+	}
+	if err := f.Close(); err != nil {
+		return fmt.Errorf("close blob: %w", err)
+	}
 	return nil
 }
 
