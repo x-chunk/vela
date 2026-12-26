@@ -201,7 +201,7 @@ type Deliverer interface {
 
 1. Создать бакет (например, `vela-store`), location hint — ближайший регион.
 2. Public access: **выключен**, `r2.dev` — **выключен**, кастомный домен на бакет **не подключать**.
-3. Lifecycle rule: «Abort incomplete multipart uploads after 1 day» — страховка на случай, если janitor не отработал.
+3. Lifecycle rule: «Abort incomplete multipart uploads after 7 days» *(было 1 day, изменено в [SPEC-uploads.md](SPEC-uploads.md) §2.4)* — страховка на случай, если janitor не отработал.
 4. Создать API-токен (§6.1).
 5. Прописать переменные в env-файл, перезапустить контейнер, проверить `docker logs vela` (успешный `HeadBucket`) и `vela whoami`.
 

@@ -11,7 +11,8 @@ Configuration defaults and ranges are in [configuration.md](configuration.md).
 Filesystem uploads stream into `tmp/`, enforcing limits and hashing bytes.
 The file is made readable, fsynced, and published exclusively under
 `blobs/<shard>/<id>` with a hard link, then the temporary name is removed and
-directories are synced. `tmp/` and `blobs/` must share a filesystem. New files
+directories are synced. [Resumable uploads](SPEC-uploads.md) grow one file per
+session in `tmp/parts/`, synced after every part, and publish it the same way. `tmp/` and `blobs/` must share a filesystem. New files
 are 0644, blob directories 0755, temporary directories 0700; the database is
 0600. A failed metadata transaction removes the newly published blob.
 
@@ -39,8 +40,10 @@ R2/S3 streams multipart uploads without staging full files locally. A private
 bucket and bucket-scoped Object Read & Write credentials are required. Startup
 checks HeadBucket; health probes cache this check for 45 seconds. HeadBucket
 cannot establish write permission; an actual upload must verify it. Configure a
-bucket lifecycle rule to abort incomplete multipart uploads after one day.
-The janitor also aborts old managed uploads; the lifecycle rule covers crashes.
+bucket lifecycle rule to abort incomplete multipart uploads after seven days,
+the maximum age of a resumable upload; a shorter rule cuts sessions off while
+they are still in use. The janitor aborts managed uploads older than a day that
+belong to no session; the lifecycle rule covers what the janitor cannot see.
 
 Requests use connection/header deadlines and at most three SDK attempts, with
 no total streaming-body deadline. Failed multipart writes are aborted; completed
@@ -61,6 +64,11 @@ First-part slice growth creates transient allocations. Reserve at least
 plus headroom for garbage collection, TLS, SQLite, and caller buffers. This is a
 capacity-planning allowance, not an RSS bound. See
 [`buffering_test.go`](../internal/r2/buffering_test.go) for the pinned SDK check.
+
+Resumable uploads buffer one part per active request instead and share the same
+limit of active uploads, so they stay within this allowance. In filesystem mode
+their unfinished sessions can occupy up to `VELA_MAX_UPLOAD_SESSIONS ×
+VELA_MAX_UPLOAD` of disk in the worst case.
 
 Part size is fixed and uploads are capped at 10,000 parts. Startup rejects
 upload/create limits beyond `VELA_R2_PART_SIZE × 10000`; migration preflights
@@ -105,6 +113,11 @@ referenced live, trash, and version blob, using hard links or copies across file
 Sizes are checked; `--verify` additionally checks SHA-256. Missing or damaged
 blobs fail the backup, and partial output is removed. Protect backups: they
 contain signing keys and private data; the destination is made 0700.
+
+Unfinished resumable uploads are not backed up. Their rows are part of the
+SQLite snapshot, but after a restore the server finds their parts missing and
+ends the sessions; clients start those uploads again. The same happens after a
+switch of the storage backend.
 
 R2 backups contain only SQLite. Bucket contents are neither copied nor verified;
 `--verify` is rejected. A consistent metadata/bucket pair requires the serving

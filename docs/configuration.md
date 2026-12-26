@@ -17,6 +17,9 @@ and credentials are environment-only; use `velad serve --help` for core flags.
 | `VELA_ACCEL_PREFIX` | empty | Direct delivery; a nonempty prefix explicitly enables nginx accel |
 | `VELA_TRUSTED_PROXIES` | `127.0.0.1/32,::1/128` | Peers allowed to supply forwarded IPs and request IDs |
 | `VELA_MAX_UPLOAD` | `2GiB` | Streaming upload limit; align proxy body limits |
+| `VELA_UPLOAD_PART_SIZE` | `8MiB` | Part size of [resumable uploads](SPEC-uploads.md) with filesystem storage, 1–64 MiB; R2 uses `VELA_R2_PART_SIZE` |
+| `VELA_UPLOAD_SESSION_TTL` | `24h` | How long a resumable upload may pause, 1 minute–7 days |
+| `VELA_MAX_UPLOAD_SESSIONS` | `32` | Unfinished resumable uploads at a time, 1–1024 |
 | `VELA_MAX_CREATE` | `1MiB` | Inline creation limit |
 | `VELA_LINK_DEFAULT_TTL` | `24h` | Default signed-link lifetime |
 | `VELA_LINK_MAX_TTL` | `30d` | Maximum signed-link lifetime |
@@ -59,7 +62,7 @@ and theme checks run before serving traffic. Startup logs identify delivery mode
 | `VELA_R2_SECRET_ACCESS_KEY` | required for R2 | Bucket-scoped secret |
 | `VELA_R2_DELIVERY` | `proxy` | `proxy` or `redirect` |
 | `VELA_R2_PRESIGN_TTL` | `5m` | Redirect grant duration, 1 second–1 hour |
-| `VELA_R2_PART_SIZE` | `8MiB` | Multipart part size, 5–64 MiB |
+| `VELA_R2_PART_SIZE` | `8MiB` | Multipart part size, 5–64 MiB, also of resumable uploads |
 | `VELA_R2_UPLOAD_CONCURRENCY` | `2` | Concurrent parts per upload, 1–16 |
 | `VELA_R2_PATH_STYLE` | `true` | Path-style rather than virtual-hosted bucket addressing |
 

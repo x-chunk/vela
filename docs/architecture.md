@@ -53,6 +53,11 @@ the server's record of the last change, and caching and index dates use only tha
 immediately, but authenticated API reads remain possible until janitor cleanup.
 Physical content deletion follows the [storage durability rules](storage.md).
 
+A [resumable upload](SPEC-uploads.md) collects a file in parts across requests
+and restarts. Its session owns the unfinished blob; nothing changes for readers
+until completion, which runs the same transaction as a plain upload. Scope and
+key prefix are checked on every request of a session.
+
 Every operation that replaces content goes through `service.replaceContent`,
 which keeps the previous blob as a [version](SPEC-versions.md) of the file. A
 version belongs to the file by object ID and shares its fate: it follows renames,
@@ -103,6 +108,10 @@ accept HEAD. Routing lives in [`internal/server/api.go`](../internal/server/api.
 | GET / POST | `/objects` | List metadata / create from inline content |
 | GET / PATCH / DELETE | `/objects/{path...}` | Stat / merge patch / delete |
 | GET / PUT | `/content/{path...}` | Download / streaming upload |
+| GET / POST | `/uploads` | List / open resumable uploads |
+| GET / DELETE | `/uploads/{id}` | State / abort |
+| PUT | `/uploads/{id}/parts/{number}` | Store one part |
+| POST | `/uploads/{id}/complete` | Create or replace the object |
 | POST | `/move` | Atomic logical move, optionally recursive; `replace` hands over only the content |
 | POST | `/symlinks` | Create or retarget a symlink, or link a directory tree atomically |
 | GET / DELETE | `/trash` | List / purge trash |
