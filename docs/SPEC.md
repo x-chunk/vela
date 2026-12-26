@@ -363,9 +363,10 @@ https://store.example.com/s/{linkID}/{filename}?exp={unix_seconds}&sig={signatur
   1. Удалить записи `links`, у которых `expires_at < now - VELA_LINK_RETENTION` (по умолчанию 7d: недавно истёкшие видны в `vela links ls --all` для отладки).
   2. Перенести в корзину объекты с `expires_at < now`.
   3. Окончательно удалить из корзины записи старше `VELA_TRASH_RETENTION` (по умолчанию 14d): строку из БД, затем блоб.
+  3а. Удалить версии файлов старше `VELA_VERSION_RETENTION` ([SPEC-versions.md](SPEC-versions.md)) и истёкшие сессии загрузки ([SPEC-uploads.md](SPEC-uploads.md) §2.3).
   4. Удалить retired-ключи подписи без живых ссылок.
   5. Удалить файлы в `tmp/` старше 1 часа.
-  6. Найти сиротские блобы (есть на диске, нет в `objects`/`trash`) старше 1 часа и удалить их.
+  6. Найти сиротские блобы (есть на диске, но не принадлежат ни объекту, ни корзине, ни версии, ни сессии загрузки) старше 1 часа и удалить их.
 - Каждая задача логирует итог (количество, длительность) одной структурированной строкой. Ошибка одной задачи не прерывает остальные.
 - Проход защищён от параллельного запуска (mutex в процессе + в случае ручного запуска advisory-блокировка через строку в таблице `meta` или файл-lock в `data/`).
 
@@ -687,15 +688,19 @@ key = "vela_..."
 | `vela ls [prefix] [-r] [-l] [--visibility v]` | листинг. `-l`: длинный формат (visibility, size, updated, title). Видимость подсвечивается цветом/маркером. Без аргумента — корень |
 | `vela stat <path>` | все метаданные объекта + публичный URL |
 | `vela put <local>... [remote] [flags]` | загрузка, §12.4 |
+| `vela uploads ls [path]`, `vela uploads rm <id>...` | незавершённые докачиваемые загрузки, см. [SPEC-uploads.md](SPEC-uploads.md) §4.2 |
 | `vela new <remote> [--content s \| --stdin \| --edit] [flags]` | создание из сырого контента: строка, stdin или открыть `$EDITOR` (`$VISUAL`, fallback `vi`) с временным файлом; пустой результат редактора → отмена |
 | `vela edit <remote> [-y]` | правка существующего небольшого текстового файла в `$EDITOR` (`$VISUAL`, fallback `vi`): скачать во временный файл, после редактора загрузить на место с `If-Match` прочитанной ревизии и текущим `content_type`; `id`, ссылки и метаданные сохраняются. Перед загрузкой подтверждение (`y/N`), отключается `-y`. Без изменений → ничего не загружается, пустой буфер → отмена. Symlink, файлы больше `VELA_MAX_CREATE` и не UTF-8 (или с NUL) отклоняются до запуска редактора. Конфликт ревизии → код 4; если правка не загружена, копия сохраняется и печатается её путь с командой `vela put --force` |
 | `vela get <remote> [local] [-r] [--force]` | скачать; `-` как local → stdout; без `--force` не перезаписывает локальные файлы |
 | `vela cat <remote>` | вывести в stdout |
 | `vela mv <from> <to> [--force]` | переименовать/переместить. Если `from` заканчивается на `/` → рекурсивно по префиксу. Если `to` заканчивается на `/` и `from` — файл, то перемещение внутрь директории с тем же именем |
+| `vela mv --replace <from> <to>` | заменить содержимое файла `to`, сохранив его ID, метаданные и ссылки, см. [SPEC-replace.md](SPEC-replace.md) |
+| `vela mkdir <dir>...`, `vela rmdir <dir>...` | создать папку без файлов, удалить пустую, см. [SPEC-folders.md](SPEC-folders.md) |
 | `vela rm <path>... [-r] [--purge] [-y]` | удаление в корзину. Для `-r` и `--purge` — подтверждение (`y/N`), отключается `-y` или неинтерактивным stdin + `-y` (без `-y` в неинтерактивном режиме → ошибка, а не молчаливое удаление) |
 | `vela trash ls [prefix]` | содержимое корзины с датой автоудаления |
 | `vela trash restore <id\|original_path> [--to path] [--force]` | восстановление; по пути восстанавливается самая свежая запись |
 | `vela trash purge [<id>...] [--older-than 7d] [-y]` | окончательное удаление |
+| `vela versions ls <path>`, `get <id\|path> [local]`, `restore <id\|path>`, `purge <id>...\|<path>` | прежние версии файла, см. [SPEC-versions.md](SPEC-versions.md) §4 |
 | `vela meta <path>` | показать метаданные |
 | `vela meta <path> --title t --description d --tag x --untag y --content-type ct --disposition attachment --expires 7d\|<RFC3339>\|none` | изменить метаданные (PATCH с If-Match текущей ревизии) |
 | `vela meta -r <path>... --description d --tag x --untag y --disposition attachment --expires ...` | то же для нескольких путей и всего под директориями; теги меняются у каждого объекта отдельно, совпадающие объекты не патчатся, `--title` и `--content-type` с `-r` запрещены |
@@ -777,10 +782,15 @@ key = "vela_..."
 | `VELA_TRUSTED_PROXIES` | `127.0.0.1/32,::1/128` | CIDR, от которых доверяем `X-Real-IP`/`X-Forwarded-*` (§19.14) |
 | `VELA_MAX_UPLOAD` | `2GiB` | лимит загрузки (согласовать с `client_max_body_size` nginx) |
 | `VELA_MAX_CREATE` | `1MiB` | лимит `POST /objects` |
+| `VELA_UPLOAD_PART_SIZE` | `8MiB` | размер части докачиваемой загрузки (`fs`) |
+| `VELA_UPLOAD_SESSION_TTL` | `24h` | сколько она может простаивать |
+| `VELA_MAX_UPLOAD_SESSIONS` | `32` | незавершённых загрузок одновременно |
 | `VELA_LINK_DEFAULT_TTL` | `24h` | |
 | `VELA_LINK_MAX_TTL` | `30d` | |
 | `VELA_LINK_RETENTION` | `7d` | сколько хранить записи истёкших ссылок |
 | `VELA_TRASH_RETENTION` | `14d` | |
+| `VELA_VERSION_LIMIT` | `50` | версий на файл, `unlimited` или `off` |
+| `VELA_VERSION_RETENTION` | `14d` | |
 | `VELA_JANITOR_INTERVAL` | `24h` | |
 | `VELA_SITE_TITLE` | `Vela` | заголовок индекса |
 | `VELA_THEME_DIR` | пусто | кастомная тема |
