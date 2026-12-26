@@ -117,11 +117,7 @@ var textTypes = map[string]bool{
 // extension table, then the system MIME table, then content sniffing of the
 // first 512 bytes.
 func Detect(name string, sniff []byte) string {
-	ext := strings.ToLower(path.Ext(name))
-	ct := extensionTypes[ext]
-	if ct == "" && ext != "" {
-		ct = mime.TypeByExtension(ext)
-	}
+	ct := byExtension(name)
 	if ct == "" {
 		ct = http.DetectContentType(sniff)
 	}
@@ -130,6 +126,18 @@ func Detect(name string, sniff []byte) string {
 		return "application/octet-stream"
 	}
 	return norm
+}
+
+// NeedsContent reports whether Detect has to look at the content of a file
+// with this name because its extension does not decide the type.
+func NeedsContent(name string) bool { return byExtension(name) == "" }
+
+func byExtension(name string) string {
+	ext := strings.ToLower(path.Ext(name))
+	if ct := extensionTypes[ext]; ct != "" || ext == "" {
+		return ct
+	}
+	return mime.TypeByExtension(ext)
 }
 
 // Normalize validates a media type, lower-cases it and adds

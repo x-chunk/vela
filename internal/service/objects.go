@@ -30,7 +30,7 @@ func (s *Service) Info(p Principal) api.Info {
 			MaxVersions:      s.opts.VersionLimit,
 			VersionRetention: api.FormatDuration(s.opts.VersionRetention),
 		},
-		Features: api.Features{Symlinks: true, SymlinkTreeSkip: true, TextEdits: true, Versions: true},
+		Features: api.Features{Symlinks: true, SymlinkTreeSkip: true, TextEdits: true, Versions: true, MoveReplace: true},
 	}
 }
 

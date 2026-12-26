@@ -77,12 +77,35 @@ type MoveRequest struct {
 	To        string `json:"to"`
 	Overwrite bool   `json:"overwrite"`
 	Recursive bool   `json:"recursive"`
+	// Replace makes the content of the file From the new content of the
+	// existing file To, which keeps its ID, metadata, links and history
+	// (docs/SPEC-replace.md). Without a file at To it is a plain move. It
+	// excludes Overwrite and Recursive.
+	Replace bool `json:"replace,omitempty"`
+	// FromRevision and ToRevision, when non-zero, are the expected revisions
+	// of the objects at From and To in a non-recursive move.
+	//
+	// Servers without features.move_replace reject all three fields.
+	FromRevision int64 `json:"from_revision,omitempty"`
+	ToRevision   int64 `json:"to_revision,omitempty"`
 }
 
 // MoveResponse reports how many objects and directory policies were moved.
+// The other fields are set only for requests that use Replace, FromRevision
+// or ToRevision.
 type MoveResponse struct {
 	Moved         int `json:"moved"`
 	PoliciesMoved int `json:"policies_moved"`
+	// Replaced is true when To existed and got the content of From.
+	Replaced bool `json:"replaced,omitempty"`
+	// Object is the object now at To.
+	Object *Object `json:"object,omitempty"`
+	// TrashID is set when From had a history of its own: that history went
+	// to the trash under this entry instead of being lost.
+	TrashID string `json:"trash_id,omitempty"`
+	// SymlinksAffected counts the symlinks within the key's prefix that
+	// pointed at From and are broken now that Replace has consumed it.
+	SymlinksAffected int `json:"symlinks_affected,omitempty"`
 }
 
 // DeleteResponse reports deleted objects. TrashIDs is empty for purges.
@@ -202,6 +225,9 @@ type Features struct {
 	// that the endpoints exist; Limits.MaxVersions tells whether replaced
 	// content is being kept.
 	Versions bool `json:"versions"`
+	// MoveReplace announces replace, from_revision and to_revision in
+	// POST /api/v1/move (docs/SPEC-replace.md).
+	MoveReplace bool `json:"move_replace"`
 }
 
 // Health is the response of GET /healthz.

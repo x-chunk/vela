@@ -25,51 +25,16 @@ func (s *Service) MoveWithPolicies(ctx context.Context, p Principal, req api.Mov
 	if err := p.require(api.ScopeRW); err != nil {
 		return api.MoveResponse{}, err
 	}
+	if req.FromRevision < 0 || req.ToRevision < 0 {
+		return api.MoveResponse{}, invalidf("revisions must not be negative")
+	}
 	if req.Recursive {
+		if req.Replace || req.FromRevision != 0 || req.ToRevision != 0 {
+			return api.MoveResponse{}, invalidf("replace, from_revision and to_revision apply to a single file, not to a recursive move")
+		}
 		return s.moveTree(ctx, p, req)
 	}
-	from, err := api.CleanObjectPath(req.From)
-	if err != nil {
-		return api.MoveResponse{}, pathError(err)
-	}
-	to, err := api.CleanObjectPath(req.To)
-	if err != nil {
-		return api.MoveResponse{}, pathError(err)
-	}
-	if err := p.checkPath(from); err != nil {
-		return api.MoveResponse{}, err
-	}
-	if err := p.checkPath(to); err != nil {
-		return api.MoveResponse{}, err
-	}
-	if from == to {
-		return api.MoveResponse{}, invalidf("source and destination are the same: %s", from)
-	}
-	now := s.now()
-	err = s.store.Update(ctx, func(w Writer) error {
-		o, err := w.ObjectByPath(ctx, from)
-		if isNotFound(err) {
-			return notFoundf("object not found: %s", from)
-		}
-		if err != nil {
-			return err
-		}
-		if err := s.clearTarget(ctx, w, p, to, req.Overwrite, now); err != nil {
-			return err
-		}
-		// The source vacates its path, so moving "a" to "a/b" is legal.
-		if err := checkConflicts(ctx, w, to, map[string]bool{from: true}); err != nil {
-			return err
-		}
-		o.Path = to
-		o.UpdatedAt = now
-		o.Revision++
-		return w.UpdateObject(ctx, o)
-	})
-	if err != nil {
-		return api.MoveResponse{}, err
-	}
-	return api.MoveResponse{Moved: 1}, nil
+	return s.moveOne(ctx, p, req)
 }
 
 func (s *Service) moveTree(ctx context.Context, p Principal, req api.MoveRequest) (api.MoveResponse, error) {
