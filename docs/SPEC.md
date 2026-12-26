@@ -400,6 +400,7 @@ https://store.example.com/s/{linkID}/{filename}?exp={unix_seconds}&sig={signatur
   "tags": ["math", "q1"],
   "created_at": "2026-10-10T12:00:00Z",
   "updated_at": "2026-10-10T12:05:00Z",
+  "modified_at": "2026-10-10T12:04:58.123Z",
   "expires_at": null,
   "expired": false,
   "revision": 3,
@@ -522,6 +523,7 @@ Query: `prefix` (директория, с завершающим `/` или пу
 | `X-Vela-Tags` | через запятую |
 | `X-Vela-Disposition` | `inline` / `attachment` |
 | `X-Vela-Expires-At` | RFC 3339 или `none` |
+| `X-Vela-Modified-At` | время изменения содержимого у клиента, см. [SPEC-modified-at.md](SPEC-modified-at.md) |
 | `X-Vela-SHA256` | hex, опциональная проверка целостности |
 | `If-None-Match: *` | только создать; если существует → 409 |
 | `If-Match: "r<rev>"` | перезаписать, только если ревизия совпадает → иначе 412 |
@@ -540,7 +542,7 @@ Query: `prefix` (директория, с завершающим `/` или пу
 Отдаёт содержимое любой видимости (в пределах scope/префикса ключа). Через accel или напрямую (§11.3). `ETag` для содержимого — `"sha256:<hex>"` в direct-режиме; в accel-режиме ETag формирует nginx.
 
 #### `PATCH /api/v1/objects/{path...}` — метаданные
-JSON Merge Patch (RFC 7396). Разрешённые поля: `visibility`, `title`, `description`, `tags`, `content_type`, `disposition`, `expires_at`. `null` сбрасывает поле к дефолту (`expires_at: null` снимает срок). Путь через PATCH **не меняется** (для этого move). Опционально `If-Match`. Ответ: `200` Object.
+JSON Merge Patch (RFC 7396). Разрешённые поля: `visibility`, `title`, `description`, `tags`, `content_type`, `disposition`, `expires_at`, `modified_at`. `null` сбрасывает поле к дефолту (`expires_at: null` снимает срок). Путь через PATCH **не меняется** (для этого move). Опционально `If-Match`. Ответ: `200` Object.
 
 #### `POST /api/v1/move` — переименование/перемещение
 ```json
@@ -1166,3 +1168,4 @@ Astra читает `AGENTS.md` и `docs/SPEC.md`, проводит ревью н
 | 2026-12-08 | §10.3, §10.4; SPEC-edits | New `PATCH /api/v1/content/{path}`: exact `old_text → new_text` replacements applied on the server in order, all or none, with an optional `If-Match`; without it a racing write makes the edit retry on the new content up to three times. Limited to UTF-8 text without NUL up to `VELA_MAX_CREATE`; ID, links, metadata and content type are kept. New 422 codes `not_text`, `edit_not_found`, `edit_ambiguous`, response with per-edit line ranges, `features.text_edits`, `client.EditText`. | Agents and scripts edit notes and configs without resending whole files or overwriting concurrent changes; the logic lives in the server so every client gets the same semantics. Additive to API v1. |
 | 2026-12-26 | §5.3, §9, §10, §12, §13 | Замена содержимого сохраняет прежнее как версию файла (`/api/v1/versions`, `vela versions`, `VELA_VERSION_LIMIT`, `VELA_VERSION_RETENTION`), а не удаляет его. Блобами теперь владеют три таблицы, их список один на сборщик, поиск сирот, бэкап и миграцию хранилища. Полностью: [SPEC-versions.md](SPEC-versions.md). | Перезапись была необратимой: неудачное сохранение из редактора или ошибка клиента уничтожали данные через 15 минут. |
 | 2026-12-26 | §10.4, §12.3 | `POST /api/v1/move` принимает `replace`, `from_revision`, `to_revision`; `vela mv --replace`. Файл по адресу `to` сохраняет ID, метаданные и ссылки, меняется только содержимое. Источник, у которого есть своя история, уходит с ней в корзину. Полностью: [SPEC-replace.md](SPEC-replace.md). | Редакторы сохраняют переименованием временного файла поверх настоящего; `overwrite` при этом терял теги, видимость и ссылки. |
+| 2026-12-26 | §10.2, §10.4, §12.3 | Поле `modified_at` у объектов и версий: время изменения содержимого от клиента, в миллисекундах (`X-Vela-Modified-At`, поле в `POST` и `PATCH /objects`, `vela meta --modified`). `vela put` передаёт mtime файла. `updated_at` и публичная часть не изменились. Полностью: [SPEC-modified-at.md](SPEC-modified-at.md). | Без этого `cp -p`, `rsync -t` и файловые менеджеры через velafs теряют время файла. |

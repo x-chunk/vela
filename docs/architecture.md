@@ -47,7 +47,9 @@ remain attached to object IDs. With `replace`, a [move onto an existing
 file](SPEC-replace.md) transfers only the content: the destination keeps its ID,
 links, and metadata, and gains a version. A source with a history of its own goes
 to the trash rather than being consumed, so `rw` cannot destroy it. Deletion normally snapshots an object into trash;
-restoration retains its object ID. Expired objects become inaccessible publicly
+restoration retains its object ID. [`modified_at`](SPEC-modified-at.md) is the
+client's modification time of the content and travels with it; `updated_at` stays
+the server's record of the last change, and caching and index dates use only that. Expired objects become inaccessible publicly
 immediately, but authenticated API reads remain possible until janitor cleanup.
 Physical content deletion follows the [storage durability rules](storage.md).
 
