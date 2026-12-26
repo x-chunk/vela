@@ -43,7 +43,10 @@ extend a grant. Key hashes, HMAC signatures, and upload digests use constant-tim
 verification.
 
 A move updates metadata without moving blobs. Direct URLs change, but links
-remain attached to object IDs. Deletion normally snapshots an object into trash;
+remain attached to object IDs. With `replace`, a [move onto an existing
+file](SPEC-replace.md) transfers only the content: the destination keeps its ID,
+links, and metadata, and gains a version. A source with a history of its own goes
+to the trash rather than being consumed, so `rw` cannot destroy it. Deletion normally snapshots an object into trash;
 restoration retains its object ID. Expired objects become inaccessible publicly
 immediately, but authenticated API reads remain possible until janitor cleanup.
 Physical content deletion follows the [storage durability rules](storage.md).
@@ -98,7 +101,7 @@ accept HEAD. Routing lives in [`internal/server/api.go`](../internal/server/api.
 | GET / POST | `/objects` | List metadata / create from inline content |
 | GET / PATCH / DELETE | `/objects/{path...}` | Stat / merge patch / delete |
 | GET / PUT | `/content/{path...}` | Download / streaming upload |
-| POST | `/move` | Atomic logical move, optionally recursive |
+| POST | `/move` | Atomic logical move, optionally recursive; `replace` hands over only the content |
 | POST | `/symlinks` | Create or retarget a symlink, or link a directory tree atomically |
 | GET / DELETE | `/trash` | List / purge trash |
 | DELETE | `/trash/{id}` | Purge one trash entry |
