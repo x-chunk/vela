@@ -63,6 +63,10 @@ func (s *Server) apiRoutes() http.Handler {
 	route(api.RouteTrash, map[string]apiHandler{http.MethodGet: s.handleTrashList, http.MethodDelete: s.handleTrashPurge})
 	route(api.RouteTrash+"/{id}", map[string]apiHandler{http.MethodDelete: s.handleTrashPurgeEntry})
 	route(api.RouteTrash+"/{id}/restore", map[string]apiHandler{http.MethodPost: s.handleRestore})
+	route(api.RouteVersions, map[string]apiHandler{http.MethodGet: s.handleVersionList, http.MethodDelete: s.handleVersionPurgeAll})
+	route(api.RouteVersions+"/{id}", map[string]apiHandler{http.MethodGet: s.handleVersionStat, http.MethodDelete: s.handleVersionPurge})
+	route(api.RouteVersions+"/{id}/content", map[string]apiHandler{http.MethodGet: s.handleVersionDownload})
+	route(api.RouteVersions+"/{id}/restore", map[string]apiHandler{http.MethodPost: s.handleVersionRestore})
 	route(api.RouteLinks, map[string]apiHandler{http.MethodGet: s.handleLinkList, http.MethodPost: s.handleLinkCreate})
 	route(api.RouteLinks+"/{id}", map[string]apiHandler{http.MethodDelete: s.handleLinkRevoke})
 	mux.Handle("/", s.apiEndpoint("unknown", func(http.ResponseWriter, *http.Request, service.Principal) error {
